@@ -57,6 +57,7 @@ El runtime se copia (con cambios mínimos, para que el corrector lo reconozca) d
 | `tools.py` | `Tool`, `ToolRegistry`, `ToolPolicy`, `ExecutionContext`, `ToolResult`, `RetryableToolError` |
 | `agent_loop.py` | `run_basic_agent`, `AgentDecision`, `sanitize_for_trace` |
 | `providers.py` | `FakeProvider`, `GeminiProvider` |
+| `errors.py` | Errores de la capa LLM (dependencia de `providers.py`) |
 | `skills.py` | `SkillLoader` |
 | `runtime.py` | `JsonlTraceStore` |
 
@@ -99,6 +100,7 @@ issue-triage-agent/
 │       │   ├── tools.py       # Tool, ToolRegistry, ToolPolicy, ExecutionContext, ToolResult
 │       │   ├── agent_loop.py  # run_basic_agent, AgentDecision, sanitize_for_trace
 │       │   ├── providers.py   # FakeProvider, GeminiProvider
+│       │   ├── errors.py      # jerarquía de errores LLM (la importa providers.py)
 │       │   ├── skills.py      # SkillLoader
 │       │   └── traces.py      # JsonlTraceStore (runtime.py del curso)
 │       ├── integrations/
