@@ -131,6 +131,8 @@ issue-triage-agent/
 │   └── spikes/                # pruebas descartables de la etapa 1 (no se testean)
 ├── tests/
 │   ├── conftest.py            # fixtures: fake tracker, fake provider, db temporal
+│   ├── test_domain.py         # modelos del dominio y máquina de estados
+│   ├── test_integrations.py   # contrato IssueTracker, errores y FakeIssueTracker
 │   ├── test_read_tools.py
 │   ├── test_agent_paths.py    # un test por recorrido
 │   ├── test_service.py        # HITL, idempotencia, "nunca sin aprobación"
