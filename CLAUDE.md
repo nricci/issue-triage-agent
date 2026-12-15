@@ -118,6 +118,7 @@ issue-triage-agent/
 │       │   ├── prompt.py      # prompt de sistema + carga de la skill (etapa 3)
 │       │   └── decide.py      # decide_next con Gemini function calling (etapa 3)
 │       ├── memory/
+│       │   ├── history.py     # TriageHistory (Protocol) + InMemoryTriageHistory
 │       │   ├── db.py          # conexión SQLite y esquema (etapa 3)
 │       │   └── repository.py  # issues, proposals, triage_history, apply_attempts,
 │       │                      # transiciones compare-and-set (etapa 3)

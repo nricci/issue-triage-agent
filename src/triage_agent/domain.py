@@ -53,6 +53,20 @@ class Candidate(BaseModel):
     labels: list[str] = Field(default_factory=list)
 
 
+class TriageCorrection(BaseModel):
+    """Corrección del maintainer sobre una propuesta: lo que devuelve `recall_triage_history`.
+
+    Es una referencia con contexto, no una regla (regla 6): guarda de qué issue se trataba
+    y por qué se corrigió, para que el agente pueda ver si el caso actual se parece.
+    """
+
+    issue_number: int = Field(gt=0)
+    issue_title: str
+    proposed_labels: list[str] = Field(default_factory=list)
+    final_labels: list[str] = Field(default_factory=list)
+    note: str = Field(min_length=1)  # el porqué de la corrección, en palabras del maintainer
+
+
 class ProposalStatus(StrEnum):
     """Estados de la máquina de `docs/diseno.md` §6."""
 
