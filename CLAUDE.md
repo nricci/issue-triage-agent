@@ -104,8 +104,9 @@ issue-triage-agent/
 │       │   ├── skills.py      # SkillLoader
 │       │   └── traces.py      # JsonlTraceStore (runtime.py del curso)
 │       ├── integrations/
-│       │   ├── base.py        # IssueTracker (Protocol) (etapa 2)
-│       │   ├── fake.py        # FakeIssueTracker con datos semilla (etapa 2)
+│       │   ├── base.py        # IssueTracker (Protocol) y errores
+│       │   ├── seed_data.py   # etiquetas e issues del sandbox: los usan el seed y el fake
+│       │   ├── fake.py        # FakeIssueTracker con los datos de seed_data.py
 │       │   └── github.py      # GitHubIssueTracker contra la API REST (etapa 4)
 │       ├── tools/
 │       │   ├── read_tools.py  # get_issue, search_similar_issues, get_issue_summary,
