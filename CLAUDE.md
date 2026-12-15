@@ -140,6 +140,7 @@ issue-triage-agent/
 │   ├── test_read_tools.py
 │   ├── test_draft_tools.py    # propose_triage y escalate_to_maintainer
 │   ├── test_write_tools.py    # apply_triage: policy, marcador, fallos sin reintento
+│   ├── test_registry.py       # registry + policy: el agente nunca ve apply_triage
 │   ├── test_repository.py     # esquema SQLite, compare-and-set, intentos e historial
 │   ├── test_agent_paths.py    # un test por recorrido
 │   ├── test_service.py        # HITL, idempotencia, "nunca sin aprobación"
