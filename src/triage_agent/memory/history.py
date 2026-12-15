@@ -40,11 +40,21 @@ class InMemoryTriageHistory:
         self._corrections.append(correction.model_copy())
 
     def search(self, query: str, limit: int = 3) -> list[TriageCorrection]:
-        wanted = _words(query)
-        scored = [
-            (len(wanted & _words(f"{c.issue_title} {c.note}")), index, c)
-            for index, c in enumerate(self._corrections)
-        ]
-        # Más palabras en común primero; ante empate, la corrección más reciente.
-        scored.sort(key=lambda item: (-item[0], -item[1]))
-        return [c.model_copy() for score, _index, c in scored if score > 0][:limit]
+        return rank_corrections(self._corrections, query, limit)
+
+
+def rank_corrections(
+    corrections: list[TriageCorrection], query: str, limit: int,
+) -> list[TriageCorrection]:
+    """Ordena por parecido (palabras en común con el título y la nota) y corta en `limit`.
+
+    `corrections` va de la más vieja a la más nueva: ante empate gana la más reciente.
+    La comparten `InMemoryTriageHistory` y el repositorio SQLite.
+    """
+    wanted = _words(query)
+    scored = [
+        (len(wanted & _words(f"{c.issue_title} {c.note}")), index, c)
+        for index, c in enumerate(corrections)
+    ]
+    scored.sort(key=lambda item: (-item[0], -item[1]))
+    return [c.model_copy() for score, _index, c in scored if score > 0][:limit]

@@ -116,7 +116,8 @@ issue-triage-agent/
 │       │   └── registry.py    # arma el ToolRegistry y la ToolPolicy (etapa 3)
 │       ├── agent/
 │       │   ├── prompt.py      # prompt de sistema + carga de la skill (etapa 3)
-│       │   └── decide.py      # decide_next con Gemini function calling (etapa 3)
+│       │   ├── decide.py      # decide_next con Gemini function calling (etapa 3)
+│       │   └── fake_decider.py # ScriptedDecider (tests, demo) y heurístico (etapa 5)
 │       ├── memory/
 │       │   ├── history.py     # TriageHistory (Protocol) + InMemoryTriageHistory
 │       │   ├── db.py          # conexión SQLite y esquema (etapa 3)
@@ -130,12 +131,14 @@ issue-triage-agent/
 │   └── app.py                 # Streamlit: issues nuevos + bandeja del maintainer (etapa 5)
 ├── scripts/
 │   ├── seed_sandbox.py        # siembra issues ficticios y etiquetas en el repo sandbox
+│   ├── demo_hito.py           # demo de consola del hito de la etapa 3 (etapa 3)
 │   └── spikes/                # pruebas descartables de la etapa 1 (no se testean)
 ├── tests/
 │   ├── conftest.py            # fixtures: fake tracker, fake provider, db temporal
 │   ├── test_domain.py         # modelos del dominio y máquina de estados
 │   ├── test_integrations.py   # contrato IssueTracker, errores y FakeIssueTracker
 │   ├── test_read_tools.py
+│   ├── test_repository.py     # esquema SQLite, compare-and-set, intentos e historial
 │   ├── test_agent_paths.py    # un test por recorrido
 │   ├── test_service.py        # HITL, idempotencia, "nunca sin aprobación"
 │   └── test_api.py

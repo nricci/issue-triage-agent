@@ -4,7 +4,9 @@ import pytest
 from triage_agent.domain import TriageCorrection
 from triage_agent.integrations.fake import FakeIssueTracker
 from triage_agent.integrations.seed_data import seed_numbers
+from triage_agent.memory.db import connect
 from triage_agent.memory.history import InMemoryTriageHistory
+from triage_agent.memory.repository import TriageRepository
 
 
 @pytest.fixture
@@ -36,3 +38,11 @@ def history() -> InMemoryTriageHistory:
             note="Si el error está en un ejemplo de la documentación, también lleva area:docs.",
         ),
     ])
+
+
+@pytest.fixture
+def repo(tmp_path) -> TriageRepository:
+    """Repositorio sobre una base SQLite nueva en un directorio temporal del test."""
+    conn = connect(tmp_path / "triage.sqlite")
+    yield TriageRepository(conn)
+    conn.close()
