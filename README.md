@@ -40,15 +40,57 @@ _Pendiente._
 
 ## 8. Instalación
 
-_Pendiente._
+Desarrollado y probado con Python 3.14.
+
+```bash
+git clone <url-del-repo> issue-triage-agent
+cd issue-triage-agent
+python3 -m venv .venv
+source .venv/bin/activate        # en cada terminal nueva
+pip install -r requirements.txt
+cp .env.example .env
+```
 
 ## 9. Configuración
 
-_Pendiente. Variables previstas en [`.env.example`](.env.example)._
+Todas las variables están en [`.env.example`](.env.example) y se validan al arrancar
+(`src/triage_agent/settings.py`). **Por defecto todo corre en modo fake**: sin llamadas a
+Gemini ni a GitHub y sin credenciales.
+
+| Variable | Para qué |
+|---|---|
+| `USE_REAL_GEMINI`, `GEMINI_API_KEY`, `GEMINI_MODEL` | Usar Gemini de verdad (`1` exige la key). |
+| `USE_REAL_GITHUB`, `GITHUB_TOKEN`, `GITHUB_REPO` | Usar el repo sandbox (`1` exige el token; el repo va como `owner/repo`). |
+| `DATABASE_PATH`, `TRACES_PATH` | SQLite local y trazas JSONL. |
+| `AGENT_MAX_*`, `REQUEST_TIMEOUT_SECONDS`, `MAX_RETRIES` | Límites del agente y de las llamadas. |
+
+**Token de GitHub:** fine-grained, con acceso solo al repo sandbox y permisos
+*Issues: Read and write* (más *Metadata: Read-only*, que GitHub agrega solo). Ningún otro
+permiso.
+
+**Repo sandbox:** crear un repo vacío (p. ej. `triage-sandbox`), completar `GITHUB_TOKEN`
+y `GITHUB_REPO` y sembrarlo (ver §10).
 
 ## 10. Ejecución
 
-_Pendiente._
+Con el venv activado y desde la raíz del repo:
+
+```bash
+pytest                                              # tests (sin red)
+python scripts/seed_sandbox.py                      # dry-run del seed: muestra qué crearía
+python scripts/seed_sandbox.py --apply --prune-labels   # crea etiquetas y 30 issues en el sandbox
+```
+
+Spikes de la etapa 1 (pruebas descartables contra los servicios reales):
+
+```bash
+python scripts/spikes/gemini_function_calling.py    # 3 issues → decisión con function calling
+python scripts/spikes/github_api.py                 # listar y buscar issues (solo lectura)
+python scripts/spikes/github_api.py --comment       # comentario con marcador, idempotente
+python scripts/spikes/github_api.py --cleanup       # borra el comentario del spike
+```
+
+_La API y la interfaz se agregan en etapas posteriores._
 
 ## 11. Uso
 

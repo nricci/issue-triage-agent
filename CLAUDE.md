@@ -76,8 +76,8 @@ issue-triage-agent/
 ├── README.md                  # documento principal de la entrega (13 secciones de la consigna)
 ├── .env.example               # variables de entorno sin secretos
 ├── .gitignore
-├── requirements.txt           # dependencias (etapa 1)
-├── pytest.ini                 # pythonpath = src, testpaths = tests (etapa 1)
+├── requirements.txt           # dependencias
+├── pytest.ini                 # pythonpath = src, testpaths = tests
 ├── Dockerfile                 # imagen única para api y ui (etapa 5)
 ├── docker-compose.yml         # servicios api + ui, modo fake por defecto (etapa 5)
 ├── docs/
@@ -94,9 +94,9 @@ issue-triage-agent/
 ├── src/
 │   └── triage_agent/
 │       ├── __init__.py
-│       ├── settings.py        # pydantic-settings, lee .env (etapa 1)
+│       ├── settings.py        # pydantic-settings, lee .env
 │       ├── domain.py          # Issue, TriageProposal, Candidate, ProposalStatus (etapa 2)
-│       ├── runtime/           # copiado del curso con cambios mínimos (etapa 1)
+│       ├── runtime/           # copiado del curso con cambios mínimos
 │       │   ├── tools.py       # Tool, ToolRegistry, ToolPolicy, ExecutionContext, ToolResult
 │       │   ├── agent_loop.py  # run_basic_agent, AgentDecision, sanitize_for_trace
 │       │   ├── providers.py   # FakeProvider, GeminiProvider
@@ -127,7 +127,7 @@ issue-triage-agent/
 ├── ui/
 │   └── app.py                 # Streamlit: issues nuevos + bandeja del maintainer (etapa 5)
 ├── scripts/
-│   ├── seed_sandbox.py        # siembra issues ficticios y etiquetas en el repo sandbox (etapa 1)
+│   ├── seed_sandbox.py        # siembra issues ficticios y etiquetas en el repo sandbox
 │   └── spikes/                # pruebas descartables de la etapa 1 (no se testean)
 ├── tests/
 │   ├── conftest.py            # fixtures: fake tracker, fake provider, db temporal
@@ -150,4 +150,19 @@ La UI y la API nunca llaman a tools ni al `IssueTracker` directamente.
 
 ## Comandos
 
-_Se completan cuando exista el entorno (etapa 1)._
+Desde la raíz del repo, con el venv activado (`source .venv/bin/activate`; en macOS no
+hay `python` global). Sin activarlo: `.venv/bin/python ...`.
+
+```bash
+python3 -m venv .venv && pip install -r requirements.txt   # entorno (una vez)
+pytest                                                     # tests, sin red
+python scripts/seed_sandbox.py                             # dry-run del seed
+python scripts/seed_sandbox.py --apply --prune-labels      # escribe en el sandbox (lo corre Nico)
+python scripts/spikes/gemini_function_calling.py           # spike Gemini (usa la key real)
+python scripts/spikes/github_api.py [--comment|--cleanup]  # spike GitHub
+```
+
+- Las escrituras en GitHub (seed con `--apply`, spike con `--comment`) las corre Nico en
+  su terminal.
+- `artifacts/seed_sandbox_map.json` (generado por el seed) tiene clave → número de issue
+  y el recorrido esperado de cada issue nuevo del sandbox.
