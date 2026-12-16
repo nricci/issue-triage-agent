@@ -189,6 +189,12 @@ def test_list_open_issues_skips_pull_requests(tracker_gh):
     assert [i.number for i in tracker_gh.list_open_issues()] == [1, 2]
 
 
+def test_list_open_issues_oldest_first_like_the_fake(tracker_gh, gh):
+    """GitHub devuelve los más nuevos primero; el tracker los ordena como el fake."""
+    gh.issues = dict(reversed(list(gh.issues.items())))
+    assert [i.number for i in tracker_gh.list_open_issues()] == [1, 2]
+
+
 def test_list_labels_with_null_description(tracker_gh):
     labels = tracker_gh.list_labels()
     assert [label.name for label in labels][:2] == ["bug", "needs-info"]

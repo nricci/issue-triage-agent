@@ -20,6 +20,14 @@ Por defecto es un dry-run (no llama a GitHub). Uso, desde la raíz del repo:
     python scripts/seed_sandbox.py --apply           # crea etiquetas e issues
     python scripts/seed_sandbox.py --apply --prune-labels
                                                      # además borra etiquetas que no son nuestras
+    python scripts/seed_sandbox.py --reset-new       # lee GitHub y muestra qué resetearía
+    python scripts/seed_sandbox.py --reset-new --apply
+                                                     # deja N01–N10 como recién sembrados
+
+`--reset-new` sirve para repetir la demo contra el sandbox: en cada issue nuevo (N01–N10)
+quita las etiquetas, borra los comentarios del agente (los que tienen el marcador
+`<!-- triage-agent:proposal=… -->`) y reabre los cerrados. No toca E01–E20 ni los
+comentarios sin marcador. La base local no se toca (la demo usa una temporal).
 
 Necesita GITHUB_TOKEN y GITHUB_REPO en .env. Al terminar escribe
 artifacts/seed_sandbox_map.json con clave → número de issue y el recorrido esperado.
@@ -43,11 +51,14 @@ from triage_agent.integrations.seed_data import (  # noqa: E402
     EXISTING, LABELS, NEW, SEED_MARKER, validate_data,
 )
 from triage_agent.settings import Settings  # noqa: E402
+from triage_agent.tools.write_tools import PROPOSAL_MARKER  # noqa: E402
 
 API = "https://api.github.com"
 MARKER = SEED_MARKER
 MARKER_RE = re.compile(r"<!-- seed:key=(\w+) -->")
 MAP_PATH = ROOT / "artifacts" / "seed_sandbox_map.json"
+# "<!-- triage-agent:proposal=": cualquier comentario publicado por apply_triage.
+TRIAGE_MARKER_PREFIX = PROPOSAL_MARKER.split("{")[0]
 PAUSE_BETWEEN_WRITES_S = 1.0  # GitHub pide espaciar las escrituras para no activar límites secundarios.
 
 
@@ -138,6 +149,49 @@ def create_issue(client: httpx.Client, repo: str, issue: dict) -> int:
     return number
 
 
+def reset_plan(repo: str, issue: dict, comments: list[dict]) -> list[tuple[str, str, dict | None, str]]:
+    """Acciones para dejar un issue nuevo como recién sembrado: (método, ruta, json, descripción).
+
+    Función pura (no llama a GitHub) para poder testearla y mostrarla en el dry-run.
+    """
+    number = issue["number"]
+    actions: list[tuple[str, str, dict | None, str]] = []
+    labels = [label["name"] for label in issue.get("labels", [])]
+    if labels:
+        actions.append(("DELETE", f"/repos/{repo}/issues/{number}/labels", None,
+                        f"quitar etiquetas {labels}"))
+    for comment in comments:
+        if TRIAGE_MARKER_PREFIX in (comment.get("body") or ""):
+            actions.append(("DELETE", f"/repos/{repo}/issues/comments/{comment['id']}", None,
+                            f"borrar comentario del agente {comment['id']}"))
+    if issue["state"] == "closed":
+        actions.append(("PATCH", f"/repos/{repo}/issues/{number}",
+                        {"state": "open", "state_reason": "reopened"}, "reabrir"))
+    return actions
+
+
+def reset_new(client: httpx.Client, repo: str, numbers: dict[str, int], apply: bool) -> int:
+    """Resetea los issues nuevos (N01–N10). Devuelve cuántas acciones hizo (o haría)."""
+    total = 0
+    for issue_data in NEW:
+        number = numbers.get(issue_data["key"])
+        if number is None:
+            print(f"  ? {issue_data['key']} no está sembrado en el repo")
+            continue
+        issue = check(client.get(f"/repos/{repo}/issues/{number}")).json()
+        comments = paginate(client, f"/repos/{repo}/issues/{number}/comments") if issue["comments"] else []
+        actions = reset_plan(repo, issue, comments)
+        if not actions:
+            print(f"  = #{number} {issue_data['key']} ya está como nuevo")
+        for method, path, payload, description in actions:
+            print(f"  {'-' if apply else '·'} #{number} {issue_data['key']}: {description}")
+            if apply:
+                check(client.request(method, path, json=payload))
+                time.sleep(PAUSE_BETWEEN_WRITES_S)
+        total += len(actions)
+    return total
+
+
 def write_map(numbers: dict[str, int], repo: str) -> None:
     def ref(key: str | None) -> int | None:
         return numbers.get(key) if key else None
@@ -165,6 +219,8 @@ def main() -> None:
     parser.add_argument("--apply", action="store_true", help="Escribe en GitHub (sin esto, dry-run).")
     parser.add_argument("--prune-labels", action="store_true",
                         help="Borra las etiquetas del repo que no están en LABELS (p. ej. las de GitHub por defecto).")
+    parser.add_argument("--reset-new", action="store_true",
+                        help="Deja N01–N10 como recién sembrados (con --apply escribe; sin, solo lee y muestra).")
     opts = parser.parse_args()
 
     validate_data()
@@ -175,7 +231,7 @@ def main() -> None:
     print(f"Etiquetas: {len(LABELS)} | Issues existentes: {len(EXISTING)} ({closed} cerrados) "
           f"| Issues nuevos: {len(NEW)}")
 
-    if not opts.apply:
+    if not opts.apply and not opts.reset_new:
         print("\nDry-run: no se llamó a GitHub. Datos validados.")
         for issue in EXISTING + NEW:
             labels = ", ".join(issue.get("labels", [])) or "sin etiquetas"
@@ -190,6 +246,15 @@ def main() -> None:
     token = settings.github_token_value()
     if not token:
         sys.exit("Falta GITHUB_TOKEN en .env.")
+
+    if opts.reset_new:
+        with github_client(token, settings.request_timeout_seconds) as client:
+            mode = "Reset de los issues nuevos" if opts.apply else "Reset (dry-run: solo lectura)"
+            print(f"\n{mode}:")
+            total = reset_new(client, repo, seeded_issues(client, repo), apply=opts.apply)
+        if not opts.apply and total:
+            print("\nPara aplicarlo: python scripts/seed_sandbox.py --reset-new --apply")
+        return
 
     with github_client(token, settings.request_timeout_seconds) as client:
         print("\nEtiquetas:")

@@ -154,12 +154,14 @@ class GitHubIssueTracker:
         ]
 
     def list_open_issues(self) -> list[Issue]:
-        """Issues abiertos, sin PRs. No trae comentarios (los trae `get_issue`)."""
-        return [
-            _issue(item, [])
-            for item in self._paginate(f"/repos/{self.repo}/issues", state="open")
-            if "pull_request" not in item
-        ]
+        """Issues abiertos, sin PRs, del más viejo al más nuevo (como el fake; GitHub los
+        devuelve al revés). No trae comentarios (los trae `get_issue`)."""
+        items = self._paginate(f"/repos/{self.repo}/issues", state="open",
+                               sort="created", direction="asc")
+        return sorted(
+            (_issue(item, []) for item in items if "pull_request" not in item),
+            key=lambda issue: issue.number,
+        )
 
     # --- Escritura -----------------------------------------------------------------
 

@@ -132,7 +132,7 @@ issue-triage-agent/
 ├── ui/
 │   └── app.py                 # Streamlit: issues nuevos + bandeja del maintainer (etapa 5)
 ├── scripts/
-│   ├── seed_sandbox.py        # siembra issues ficticios y etiquetas en el repo sandbox
+│   ├── seed_sandbox.py        # siembra el sandbox; --reset-new lo deja listo para otra demo
 │   ├── demo_hito.py           # demo de consola: un issue del seed hasta applied
 │   └── spikes/                # pruebas descartables de la etapa 1 (no se testean)
 ├── tests/
@@ -150,6 +150,7 @@ issue-triage-agent/
 │   ├── test_agent_paths.py    # un test por recorrido
 │   ├── test_service.py        # HITL, edit/reject, retry_apply, "nunca sin aprobación"
 │   ├── test_wiring.py         # armado según settings: fake por defecto
+│   ├── test_seed_sandbox.py   # --reset-new del seed (MockTransport, sin red)
 │   └── test_api.py
 ├── evals/
 │   ├── dataset/
@@ -175,6 +176,7 @@ python3 -m venv .venv && pip install -r requirements.txt   # entorno (una vez)
 pytest                                                     # tests, sin red
 python scripts/seed_sandbox.py                             # dry-run del seed
 python scripts/seed_sandbox.py --apply --prune-labels      # escribe en el sandbox (lo corre Nico)
+python scripts/seed_sandbox.py --reset-new [--apply]       # N01–N10 como recién sembrados (lo corre Nico)
 python scripts/demo_hito.py [--issue N] [--yes]            # #21–#30 hasta applied (fake; default #28)
 USE_REAL_GEMINI=1 python scripts/demo_hito.py              # mismo flujo, decide Gemini (lo corre Nico)
 USE_REAL_GITHUB=1 python scripts/demo_hito.py --issue 28   # escribe en el sandbox (lo corre Nico)

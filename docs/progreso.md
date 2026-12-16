@@ -5,18 +5,56 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
 
 ## Próximo paso
 
-**Etapa 4 — recorridos alternativos, idempotencia completa y GitHub real** (ver plan):
-un test por recorrido en `tests/test_agent_paths.py` (needs-info, duplicado, falso amigo,
-pregunta, seguridad, prompt injection, ambiguo, feature), `service.edit()` y
-`service.reject()` con la corrección en `triage_history`, `service.retry_apply()` desde
-`apply_failed` verificando el marcador `<!-- triage-agent:proposal=<id> -->` antes de
-volver a comentar (`apply_triage` ya informa `done` y `failed_step`), y
-`GitHubIssueTracker` contra la API REST (validar etiquetas igual que el fake y probar
-`state_reason="duplicate"`). Opcional: guard `authorize` en las tools draft que limite
-el run a su issue (`workspace_ids` del contexto).
+**Etapa 5 — UI + API + Docker** (ver plan): `api/main.py` (FastAPI) sobre
+`wiring.build_app(settings)`: traer issues, procesar, bandeja (`pending_review`,
+`escalated`, `apply_failed`), aprobar, editar, rechazar y reintentar; `ui/app.py`
+(Streamlit) que habla solo con la API; decider heurístico en `fake_decider.py` para
+docker sin key; `Dockerfile` y `docker-compose.yml` en modo fake por defecto.
+Antes de empezar: probar el duplicado contra el sandbox real (ver pendientes).
 
 ## Decisiones vigentes
 
+- 2026-12-16: **Recorridos alternativos con guiones**: `script_for(key, num)` en
+  `fake_decider.py` tiene el guion esperado de N01–N10 y `tests/test_agent_paths.py` un
+  test por recorrido (duplicado ×2, needs-info, falso amigo, pregunta, seguridad, prompt
+  injection, ambiguo, feature) más un agente "secuestrado" que intenta `apply_triage`,
+  cerrar sin duplicado e inventar un número, y la Policy y las validaciones lo frenan.
+  Prueban plomería; la calidad del modelo se mide en la etapa 6.
+- 2026-12-16: **Editar = aprobar con cambios**: `service.edit(id, changes, note)` acepta
+  `issue_type`, `labels`, `comment`, `close` y `duplicate_of` (confianza y justificación
+  del agente no se tocan), exige nota y al menos un cambio, valida con
+  `validate_proposal` (la misma función que `propose_triage`), guarda con
+  `save_edit` (compare-and-set `pending_review` → `approved`, contenido y estado en un
+  UPDATE), registra la corrección y aplica en el mismo paso. Un comentario vacío = no
+  comentar.
+- 2026-12-16: **Rechazar**: `service.reject(id, note)` exige nota, no escribe en el
+  tracker y también va a `triage_history` (etiquetas finales vacías). El issue rechazado
+  no se vuelve a traer. La nota queda en `proposals.review_note` (columna nueva; `db.py`
+  la agrega a una base vieja con `_migrate`).
+- 2026-12-16: **Marcador verificado en cada aplicación**: `apply_triage` busca
+  `<!-- triage-agent:proposal=<id> -->` en los comentarios antes de comentar (también en
+  el primer intento); si está, lo informa en `skipped`; si la lectura falla, el paso es
+  `check_marker` y no comenta. `done` es solo informativo: un timeout puede haber escrito.
+- 2026-12-16: **`retry_apply` reaplica todo** desde `apply_failed` (compare-and-set
+  `apply_failed` → `applying`): etiquetas y cierre son idempotentes y el comentario lo
+  cuida el marcador. Un reintento OK limpia `error` (`transition(clear_error=True)`); el
+  historial queda en `apply_attempts`. Sin reintentos automáticos.
+- 2026-12-16: **`GitHubIssueTracker`** (httpx): pagina con `Link` (los comentarios
+  completos, para el marcador), valida etiquetas antes de `add_labels`, busca con
+  `repo:<repo> is:issue`, excluye PRs y ordena los abiertos por número como el fake.
+  Errores: 404/410 de un issue → `IssueNotFoundError`; 429, 5xx, timeout, red y **403
+  por límite de uso** (`x-ratelimit-remaining: 0` o `retry-after`) →
+  `TrackerTransientError`; 401, 403 de permisos, 422 y otros 4xx → `TrackerError`.
+  Tests con `httpx.MockTransport` en `tests/test_github.py` (nuevo en el árbol).
+- 2026-12-16: **`wiring.py`** (nuevo en el árbol): `build_app(settings)` es el único
+  lugar que lee `USE_REAL_GITHUB` / `USE_REAL_GEMINI`; devuelve `TriageApp` (servicio,
+  tracker, repo, trazas, `close()`). En modo fake el agente es `SeedScriptedDecider`, que
+  elige el guion por el número del mensaje de usuario; como el sandbox tiene los mismos
+  números, sirve también con GitHub real sin gastar Gemini. La demo y la API lo usan.
+- 2026-12-16: **Reset del sandbox**: `seed_sandbox.py --reset-new [--apply]` deja N01–N10
+  como recién sembrados (quita etiquetas, borra solo comentarios con el marcador del
+  agente, reabre). Sin `--apply` solo lee. `reset_plan` es pura y se testea en
+  `tests/test_seed_sandbox.py` (nuevo en el árbol).
 - 2026-12-15: **Un triage por fila de `proposals`**, desde `fetched` hasta su estado final;
   los campos de la propuesta quedan en NULL hasta `propose_triage`. Un índice único
   parcial impide dos triages activos del mismo issue. `issues` guarda la foto del issue.
@@ -117,6 +155,16 @@ el run a su issue (`workspace_ids` del contexto).
 
 ## Pendientes abiertos
 
+- **Duplicado contra GitHub real sin probar**: falta correr
+  `USE_REAL_GITHUB=1 python scripts/demo_hito.py --issue 21` y aprobar, para verificar
+  el comentario con marcador y que GitHub acepte `state_reason="duplicate"` en
+  `close_issue` (sigue pendiente desde la etapa 2). Si devuelve 422, decidir el fallback
+  (p. ej. `not_planned` + etiqueta `duplicate`). Después, `seed_sandbox.py --reset-new --apply`.
+- **Base persistente + fake tracker** (etapa 5): el fake se reinicia en cada proceso y la
+  base no; con `DATABASE_PATH` persistente, la API en modo fake vería triages de issues
+  que el fake ya "olvidó". Definir si en modo fake la base es temporal o se resetea.
+- Opcional sin hacer: guard `authorize` en las tools draft que limite el run a su issue
+  (`workspace_ids`). Hoy ya fallan con `no_active_triage` si el número no es el del triage.
 - **Severidad de N08 con Gemini real**: propuso `severity:medium` aunque su justificación
   dice "pérdida de datos", que `triage-rules.md` ubica en `severity:critical` (el guion
   usa `high`). La tabla de severidad es ambigua para pérdidas parciales y el ground
@@ -135,6 +183,13 @@ el run a su issue (`workspace_ids` del contexto).
 
 ## Historial
 
+- 2026-12-16: **Etapa 4 cerrada.** Recorridos alternativos (4a), `edit` y `reject` con
+  la corrección en el historial (4b), marcador verificado + `retry_apply` (4c),
+  `GitHubIssueTracker` (4d), `wiring.build_app` y demo para #21–#30 (4e) y
+  `--reset-new` del sandbox (4f). Idempotencia demostrada en modo fake (fallo después de
+  comentar, timeout que escribió, doble reintento). Contra el sandbox real: lectura
+  completa (listar, buscar #21 → #1, etiquetas) y escritura de etiquetas en #28 →
+  `applied`; reset aplicado. 251 tests sin red.
 - 2026-12-15: **Etapa 3 cerrada — hito cumplido.** SQLite (`memory/db.py`,
   `memory/repository.py`), tools draft y write, registry + policy, prompt con la skill,
   `GeminiDecider`, `ScriptedDecider`, `TriageService` (`fetch_issues`, `process_issue`,
