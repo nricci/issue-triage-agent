@@ -1,11 +1,13 @@
-"""Servicio: traer issues, correr el agente (decider guionado) y aprobar. HITL y "nunca sin aprobación"."""
+"""Servicio: traer issues, correr el agente (decider guionado), aprobar, editar y rechazar. HITL y "nunca sin aprobación"."""
 import pytest
 
-from triage_agent.agent.fake_decider import ScriptedDecider, complete_bug_script
+from triage_agent.agent.fake_decider import ScriptedDecider, complete_bug_script, script_for
 from triage_agent.domain import ProposalStatus as S
 from triage_agent.integrations.base import TrackerTransientError
 from triage_agent.runtime.traces import JsonlTraceStore
 from triage_agent.service import StateConflictError, TriageService
+from triage_agent.tools.draft_tools import InvalidProposalError
+from triage_agent.tools.write_tools import proposal_marker
 
 
 class ScriptQueue:
@@ -206,3 +208,119 @@ def test_approve_is_traced(pending, traces):
     apply_events = [e for e in traces.read_all() if e["event"] == "apply"]
     assert apply_events[0]["payload"]["maintainer"] == "nico"
     assert apply_events[0]["run_id"].startswith(f"apply-{pid}-")
+
+
+# --- edit (aprobar con cambios) -------------------------------------------------------------
+
+def test_edit_applies_the_edited_version_and_records_the_correction(pending, repo, tracker, num):
+    service, pid = pending
+    n = num["N08"]
+    result = service.edit(pid, {"labels": ["bug", "area:ui", "severity:critical"]},
+                          "Se pierde lo escrito: pérdida de datos, va critical.")
+
+    assert result.status == S.APPLIED
+    assert tracker.writes == [("add_labels", n, ["bug", "area:ui", "severity:critical"])]
+    record = repo.get_proposal(pid)
+    assert record.labels == ["bug", "area:ui", "severity:critical"]
+    assert record.review_note.startswith("Se pierde lo escrito")
+    assert record.confidence == 0.9  # lo del agente queda como estaba
+
+    [correction] = repo.search("guardar nota emojis")
+    assert correction.issue_number == n
+    assert correction.proposed_labels == ["bug", "area:ui", "severity:high"]
+    assert correction.final_labels == ["bug", "area:ui", "severity:critical"]
+
+
+def test_edit_can_add_a_comment_that_gets_the_marker(pending, tracker, num):
+    service, pid = pending
+    service.edit(pid, {"comment": "Gracias, lo estamos mirando."}, "Conviene avisarle al autor.")
+    [comment] = tracker.get_issue(num["N08"]).comments
+    assert comment.body.startswith("Gracias") and comment.body.endswith(proposal_marker(pid))
+
+
+@pytest.mark.parametrize("changes, error_type", [
+    ({"labels": ["bug", "prioridad-alta"]}, "unknown_labels"),
+    ({"duplicate_of": 9999, "close": True}, "duplicate_not_found"),
+    ({"close": True}, "invalid_proposal"),
+])
+def test_edit_is_validated_like_propose_triage(pending, repo, tracker, changes, error_type):
+    service, pid = pending
+    with pytest.raises(InvalidProposalError) as exc:
+        service.edit(pid, changes, "nota")
+    assert exc.value.error_type == error_type
+    assert repo.get_proposal(pid).status == S.PENDING_REVIEW  # sigue en la bandeja
+    assert tracker.writes == [] and repo.search("emojis") == []
+
+
+@pytest.mark.parametrize("changes, note, message", [
+    ({"labels": ["bug"]}, "  ", "nota"),
+    ({"confidence": 1.0}, "nota", "no editables"),
+    ({"labels": ["bug", "area:ui", "severity:high"]}, "nota", "No hay cambios"),
+])
+def test_edit_rejects_bad_requests(pending, repo, changes, note, message):
+    service, pid = pending
+    with pytest.raises(ValueError, match=message):
+        service.edit(pid, changes, note)
+    assert repo.get_proposal(pid).status == S.PENDING_REVIEW
+
+
+def test_edit_after_approve_is_a_conflict(pending, tracker):
+    service, pid = pending
+    service.approve(pid)
+    with pytest.raises(StateConflictError):
+        service.edit(pid, {"labels": ["bug"]}, "tarde")
+    assert len(tracker.writes) == 1
+
+
+def test_edit_loses_the_race_against_another_review(pending, repo, tracker):
+    """Si otro proceso aprueba entre la lectura y el guardado, edit no pisa nada."""
+    service, pid = pending
+    real_save = repo.save_edit
+
+    def approve_first(*args):
+        repo.transition(pid, S.PENDING_REVIEW, S.APPROVED)
+        return real_save(*args)
+
+    repo.save_edit = approve_first
+    with pytest.raises(StateConflictError):
+        service.edit(pid, {"labels": ["bug"]}, "nota")
+    assert repo.get_proposal(pid).labels == ["bug", "area:ui", "severity:high"]
+    assert repo.search("emojis") == [] and tracker.writes == []
+
+
+# --- reject --------------------------------------------------------------------------------
+
+def test_reject_writes_nothing_and_records_the_note(pending, repo, tracker, num):
+    service, pid = pending
+    record = service.reject(pid, "Es un problema del navegador del usuario, no de pocketlog.")
+
+    assert record.status == S.REJECTED and record.review_note.startswith("Es un problema")
+    assert tracker.writes == []
+    [correction] = repo.search("guardar nota emojis")
+    assert correction.final_labels == [] and correction.proposed_labels == ["bug", "area:ui", "severity:high"]
+    assert num["N08"] not in [f.issue_number for f in service.fetch_issues()]  # no se vuelve a traer
+
+
+def test_reject_requires_a_note_and_a_pending_proposal(pending, repo):
+    service, pid = pending
+    with pytest.raises(ValueError, match="nota"):
+        service.reject(pid, "")
+    assert repo.get_proposal(pid).status == S.PENDING_REVIEW
+    service.approve(pid)
+    with pytest.raises(StateConflictError):
+        service.reject(pid, "tarde")
+    assert repo.search("emojis") == []
+
+
+def test_edit_and_reject_are_traced(tracker, repo, traces, num):
+    n1, n2 = num["N08"], num["N09"]
+    service, _ = make_service(tracker, repo, traces, complete_bug_script(n1), script_for("N09", num))
+    fetched = service.fetch_issues()
+    p1, p2 = _proposal_for(fetched, n1), _proposal_for(fetched, n2)
+    service.process_issue(p1)
+    service.process_issue(p2)
+    service.edit(p1, {"labels": ["bug", "area:ui"]}, "sin severidad", maintainer="nico")
+    service.reject(p2, "ya está en el roadmap", maintainer="nico")
+    events = {e["event"]: e for e in traces.read_all() if e["event"] in {"edit", "reject"}}
+    assert events["edit"]["payload"]["changes"] == {"labels": ["bug", "area:ui"]}
+    assert events["reject"]["payload"]["note"] == "ya está en el roadmap"

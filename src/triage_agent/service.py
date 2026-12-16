@@ -5,15 +5,18 @@ La UI y la API (etapa 5) llaman a estos métodos; nunca a tools ni al `IssueTrac
 - `fetch_issues`: trae los issues nuevos y abre un triage `fetched` por cada uno.
 - `process_issue`: corre el agente (`fetched` → `processing` → `pending_review` /
   `escalated` / `failed`). El agente corre con `agent_context()`: no ve `apply_triage`.
-- `approve`: el clic del maintainer. Es el único lugar que crea un `ExecutionContext` con
-  `allow_external_writes=True` (regla 1) y corre `apply_triage`
-  (`pending_review` → `approved` → `applying` → `applied` / `apply_failed`).
+- `approve`: el clic del maintainer. Pasa a `approved` y aplica con `_apply`, el único
+  lugar que crea un `ExecutionContext` con `allow_external_writes=True` (regla 1) y corre
+  `apply_triage` (`approved` → `applying` → `applied` / `apply_failed`).
+- `edit`: aprobar con cambios. Valida igual que `propose_triage`, guarda la versión
+  editada, deja la corrección en `triage_history` y aplica como `approve`.
+- `reject`: `pending_review` → `rejected`, sin escribir en el tracker; la nota del
+  maintainer también va a `triage_history`.
 
 Cada cambio de estado es compare-and-set: si otro proceso ya movió la propuesta, el
 servicio lanza `StateConflictError` en vez de seguir.
 
-Para la etapa 4: editar/rechazar (con la corrección en `triage_history`), `retry_apply`
-con verificación del marcador y los recorridos alternativos.
+Para la etapa 4: `retry_apply` con verificación del marcador.
 """
 from __future__ import annotations
 
@@ -23,12 +26,14 @@ from typing import Any, Callable
 
 from triage_agent.agent.prompt import SystemPrompt, build_system_prompt, build_user_message
 from triage_agent.domain import ProposalStatus as S
+from triage_agent.domain import TriageCorrection
 from triage_agent.integrations.base import IssueTracker
 from triage_agent.memory.repository import ProposalRecord, TriageRepository
 from triage_agent.runtime.agent_loop import AgentDecision, run_basic_agent, sanitize_for_trace
 from triage_agent.runtime.tools import ExecutionContext, ToolCall, ToolResult
 from triage_agent.runtime.traces import JsonlTraceStore
 from triage_agent.settings import Settings
+from triage_agent.tools.draft_tools import validate_proposal
 from triage_agent.tools.registry import agent_context, build_policy, build_registry
 
 DecideNext = Callable[[str, list[ToolResult]], AgentDecision]
@@ -39,6 +44,11 @@ DeciderFactory = Callable[[str, list[dict]], DecideNext]
 
 class StateConflictError(RuntimeError):
     """La propuesta no estaba en el estado esperado (otro proceso la movió, o no existe)."""
+
+
+# Campos de la propuesta que el maintainer puede cambiar al editar. La confianza y la
+# justificación son del agente: quedan como estaban, para comparar después.
+EDITABLE_FIELDS = frozenset({"issue_type", "labels", "comment", "close", "duplicate_of"})
 
 
 @dataclass
@@ -170,7 +180,7 @@ class TriageService:
         return ProcessResult(proposal_id, record.issue_number, run_id, status,
                              result["stop_reason"], tools, error, _stats(decide))
 
-    # --- Aprobar y aplicar -------------------------------------------------------------
+    # --- Revisión del maintainer -----------------------------------------------------
 
     def approve(self, proposal_id: int, *, maintainer: str = "maintainer") -> ApplyResult:
         """Aprueba la propuesta tal como está y la aplica en el tracker."""
@@ -178,6 +188,65 @@ class TriageService:
         if not self._repo.transition(proposal_id, S.PENDING_REVIEW, S.APPROVED):
             raise StateConflictError(
                 f"La propuesta {proposal_id} está en {record.status}, no en pending_review.")
+        return self._apply(proposal_id, record.issue_number, maintainer)
+
+    def edit(
+        self, proposal_id: int, changes: dict[str, Any], note: str, *,
+        maintainer: str = "maintainer",
+    ) -> ApplyResult:
+        """Aprueba con cambios: valida, guarda la corrección en el historial y aplica.
+
+        `changes` tiene solo los campos que cambian (de `EDITABLE_FIELDS`). La nota es
+        obligatoria: es el porqué de la corrección que después ve el agente (regla 6).
+        Lanza `ValueError` si los cambios no son válidos (`InvalidProposalError` si fallan
+        las reglas del repo) y `StateConflictError` si la propuesta ya no está en revisión.
+        """
+        note = _required_note(note)
+        unknown = set(changes) - EDITABLE_FIELDS
+        if unknown:
+            raise ValueError(f"Campos no editables: {sorted(unknown)}. "
+                             f"Se puede cambiar: {sorted(EDITABLE_FIELDS)}.")
+        changes = dict(changes)
+        if "comment" in changes and not (changes["comment"] or "").strip():
+            changes["comment"] = None  # borrar el comentario = no comentar
+        record = self._require(proposal_id)
+        if record.status != S.PENDING_REVIEW:
+            raise StateConflictError(
+                f"La propuesta {proposal_id} está en {record.status}, no en pending_review.")
+        original = record.to_proposal()
+        if all(getattr(original, key) == value for key, value in changes.items()):
+            raise ValueError("No hay cambios respecto de la propuesta: usá approve.")
+
+        edited = validate_proposal(self._tracker, {**original.model_dump(), **changes})
+        if not self._repo.save_edit(proposal_id, edited, note):
+            raise StateConflictError(f"Otro proceso ya revisó la propuesta {proposal_id}.")
+        self._record_correction(record, edited.labels, note)
+        self._trace(f"review-{proposal_id}", record.issue_number, "edit", {
+            "proposal_id": proposal_id, "maintainer": maintainer, "changes": changes, "note": note,
+        })
+        return self._apply(proposal_id, record.issue_number, maintainer)
+
+    def reject(self, proposal_id: int, note: str, *, maintainer: str = "maintainer") -> ProposalRecord:
+        """Rechaza la propuesta: no se escribe nada en el tracker.
+
+        La nota va a `triage_history` con etiquetas finales vacías: el agente ve que el
+        maintainer descartó esa propuesta y por qué. El issue no se vuelve a traer.
+        """
+        note = _required_note(note)
+        record = self._require(proposal_id)
+        if not self._repo.transition(proposal_id, S.PENDING_REVIEW, S.REJECTED, review_note=note):
+            raise StateConflictError(
+                f"La propuesta {proposal_id} está en {record.status}, no en pending_review.")
+        self._record_correction(record, [], note)
+        self._trace(f"review-{proposal_id}", record.issue_number, "reject", {
+            "proposal_id": proposal_id, "maintainer": maintainer, "note": note,
+        })
+        return self._repo.get_proposal(proposal_id)
+
+    # --- Aplicar -----------------------------------------------------------------------
+
+    def _apply(self, proposal_id: int, issue_number: int, maintainer: str) -> ApplyResult:
+        """`approved` → `applying` → `applied` / `apply_failed`, con un intento registrado."""
         if not self._repo.transition(proposal_id, S.APPROVED, S.APPLYING):
             raise StateConflictError(f"Otro proceso ya está aplicando la propuesta {proposal_id}.")
 
@@ -199,11 +268,18 @@ class TriageService:
         self._repo.finish_apply_attempt(attempt_id, ok=result.ok, error=error)
         target = S.APPLIED if result.ok else S.APPLY_FAILED
         self._repo.transition(proposal_id, S.APPLYING, target, error=error)
-        self._trace(context.run_id, record.issue_number, "apply", {
+        self._trace(context.run_id, issue_number, "apply", {
             "proposal_id": proposal_id, "maintainer": maintainer,
             "result": sanitize_for_trace(result.model_dump()),
         })
         return ApplyResult(proposal_id, target, done, error)
+
+    def _record_correction(self, record: ProposalRecord, final_labels: list[str], note: str) -> None:
+        title = self._repo.get_issue_title(record.issue_number) or f"Issue #{record.issue_number}"
+        self._repo.record(TriageCorrection(
+            issue_number=record.issue_number, issue_title=title,
+            proposed_labels=record.labels, final_labels=final_labels, note=note,
+        ))
 
     # --- Helpers -----------------------------------------------------------------------
 
@@ -217,6 +293,13 @@ class TriageService:
         if self._traces is not None:
             self._traces.append(run_id=run_id, session_id=f"issue-{issue_number}",
                                 event=event, payload=payload)
+
+
+def _required_note(note: str) -> str:
+    note = (note or "").strip()
+    if not note:
+        raise ValueError("La nota del maintainer es obligatoria: explica la corrección.")
+    return note
 
 
 def _stats(decide: DecideNext) -> dict[str, Any] | None:

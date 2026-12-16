@@ -204,3 +204,17 @@ def test_history_survives_reconnection(tmp_path):
     ))
     second = TriageRepository(connect(path))
     assert second.search("search tildes")[0].final_labels == ["bug", "severity:medium"]
+
+
+def test_old_database_gets_the_review_note_column(tmp_path):
+    """Una base creada antes de la etapa 4 (sin `review_note`) se migra al abrirla."""
+    import sqlite3
+    path = tmp_path / "old.sqlite"
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE proposals (id INTEGER PRIMARY KEY, issue_number INTEGER, status TEXT)")
+    old.commit()
+    old.close()
+    conn = connect(path)
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(proposals)")}
+    assert "review_note" in columns
+    conn.close()

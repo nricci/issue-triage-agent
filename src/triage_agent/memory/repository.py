@@ -59,6 +59,7 @@ class ProposalRecord(BaseModel):
     rationale: str | None = None
     escalation_reason: str | None = None
     error: str | None = None
+    review_note: str | None = None
 
     def to_proposal(self) -> TriageProposal:
         if self.issue_type is None or self.confidence is None or self.rationale is None:
@@ -176,6 +177,7 @@ class TriageRepository:
         *,
         run_id: str | None = None,
         error: str | None = None,
+        review_note: str | None = None,
     ) -> bool:
         """Pasa de `current` a `target` solo si la fila sigue en `current`.
 
@@ -188,10 +190,11 @@ class TriageRepository:
                 """
                 UPDATE proposals
                 SET status = ?, updated_at = ?,
-                    run_id = COALESCE(?, run_id), error = COALESCE(?, error)
+                    run_id = COALESCE(?, run_id), error = COALESCE(?, error),
+                    review_note = COALESCE(?, review_note)
                 WHERE id = ? AND status = ?
                 """,
-                (target, _now(), run_id, error, proposal_id, current),
+                (target, _now(), run_id, error, review_note, proposal_id, current),
             )
         return cursor.rowcount == 1
 
@@ -216,6 +219,30 @@ class TriageRepository:
                     int(proposal.close), proposal.duplicate_of, proposal.confidence,
                     proposal.rationale, proposal_id, ProposalStatus.PROCESSING,
                     proposal.issue_number,
+                ),
+            )
+        return cursor.rowcount == 1
+
+    def save_edit(self, proposal_id: int, proposal: TriageProposal, note: str) -> bool:
+        """Guarda la versión editada por el maintainer y pasa `pending_review` → `approved`.
+
+        Igual que `save_proposal`: contenido y estado en el mismo UPDATE compare-and-set,
+        así dos maintainers no pueden aprobar versiones distintas de la misma propuesta.
+        """
+        _check(ProposalStatus.PENDING_REVIEW, ProposalStatus.APPROVED)
+        with self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE proposals
+                SET status = ?, updated_at = ?, issue_type = ?, labels = ?, comment = ?,
+                    close = ?, duplicate_of = ?, review_note = ?
+                WHERE id = ? AND status = ? AND issue_number = ?
+                """,
+                (
+                    ProposalStatus.APPROVED, _now(), proposal.issue_type,
+                    json.dumps(proposal.labels, ensure_ascii=False), proposal.comment,
+                    int(proposal.close), proposal.duplicate_of, note,
+                    proposal_id, ProposalStatus.PENDING_REVIEW, proposal.issue_number,
                 ),
             )
         return cursor.rowcount == 1

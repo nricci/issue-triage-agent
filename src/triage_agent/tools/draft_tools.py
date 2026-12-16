@@ -93,6 +93,50 @@ def _unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(item.strip() for item in items if item.strip()))
 
 
+class InvalidProposalError(ValueError):
+    """La propuesta no cumple las reglas: etiqueta inexistente, duplicado inventado, etc.
+
+    `propose_triage` la convierte en un error para el modelo; `service.edit()` la deja
+    subir para que la API se la muestre al maintainer.
+    """
+
+    def __init__(self, message: str, error_type: str, **metadata):
+        super().__init__(message)
+        self.error_type = error_type
+        self.metadata = metadata
+
+
+def validate_proposal(tracker: IssueTracker, data: dict) -> TriageProposal:
+    """Valida una propuesta contra el repo y el dominio; la usan el agente y el maintainer.
+
+    - Regla 7: solo etiquetas que existen en el repo (se consulta en el momento).
+    - Regla 7: `duplicate_of` tiene que ser un issue existente.
+    - Dominio: cerrar solo con `duplicate_of`, no ser duplicado de sí mismo.
+    """
+    labels = _unique(data.get("labels", []))
+    valid = {label.name for label in tracker.list_labels()}
+    unknown = [name for name in labels if name not in valid]
+    if unknown:
+        raise InvalidProposalError(
+            f"Etiquetas que no existen en el repo: {unknown}. Las válidas son: {sorted(valid)}.",
+            "unknown_labels", unknown=unknown,
+        )
+    duplicate_of = data.get("duplicate_of")
+    if duplicate_of is not None:
+        try:
+            tracker.get_issue(duplicate_of)
+        except IssueNotFoundError:
+            raise InvalidProposalError(
+                f"El issue #{duplicate_of} no existe en el repo. No inventes números de issue.",
+                "duplicate_not_found", duplicate_of=duplicate_of,
+            ) from None
+    try:
+        return TriageProposal(**{**data, "labels": labels})
+    except ValidationError as exc:
+        messages = "; ".join(error["msg"] for error in exc.errors(include_url=False))
+        raise InvalidProposalError(f"Propuesta inválida: {messages}", "invalid_proposal") from None
+
+
 # --- Tools ---------------------------------------------------------------------------------
 
 def build_draft_tools(
@@ -109,34 +153,10 @@ def build_draft_tools(
         if proposal_id is None:
             return _no_triage(number)
 
-        # Regla 7: solo etiquetas existentes. Se consulta el repo en el momento de proponer.
-        labels = _unique(args["labels"])
-        valid = {label.name for label in tracker.list_labels()}
-        unknown = [name for name in labels if name not in valid]
-        if unknown:
-            return _error(
-                f"Etiquetas que no existen en el repo: {unknown}. "
-                f"Las válidas son: {sorted(valid)}.",
-                "unknown_labels", unknown=unknown,
-            )
-
-        # Regla 7: nunca inventar números de issue.
-        if args["duplicate_of"] is not None:
-            try:
-                tracker.get_issue(args["duplicate_of"])
-            except IssueNotFoundError:
-                return _error(
-                    f"El issue #{args['duplicate_of']} no existe en el repo. "
-                    "No inventes números de issue.",
-                    "duplicate_not_found", duplicate_of=args["duplicate_of"],
-                )
-
-        # Reglas del dominio (cerrar solo con duplicate_of, no ser duplicado de sí mismo).
         try:
-            proposal = TriageProposal(**{**args, "labels": labels})
-        except ValidationError as exc:
-            messages = "; ".join(error["msg"] for error in exc.errors(include_url=False))
-            return _error(f"Propuesta inválida: {messages}", "invalid_proposal")
+            proposal = validate_proposal(tracker, args)
+        except InvalidProposalError as exc:
+            return _error(str(exc), exc.error_type, **exc.metadata)
 
         if not repo.save_proposal(proposal_id, proposal):
             return _error(

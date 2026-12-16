@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS proposals (
     rationale          TEXT,
     escalation_reason  TEXT,
     error              TEXT,
+    review_note        TEXT,     -- nota del maintainer al editar o rechazar
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL
 );
@@ -92,4 +93,12 @@ def connect(path: str | Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Agrega columnas nuevas a una base creada con un esquema anterior."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(proposals)")}
+    if "review_note" not in columns:  # etapa 4
+        conn.execute("ALTER TABLE proposals ADD COLUMN review_note TEXT")
