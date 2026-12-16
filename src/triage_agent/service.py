@@ -12,11 +12,13 @@ La UI y la API (etapa 5) llaman a estos métodos; nunca a tools ni al `IssueTrac
   editada, deja la corrección en `triage_history` y aplica como `approve`.
 - `reject`: `pending_review` → `rejected`, sin escribir en el tracker; la nota del
   maintainer también va a `triage_history`.
+- `retry_apply`: reintento manual desde `apply_failed` (`apply_failed` → `applying`).
+  Vuelve a correr `apply_triage` entero: etiquetas y cierre son idempotentes y el
+  comentario se saltea si su marcador ya está en el issue.
 
 Cada cambio de estado es compare-and-set: si otro proceso ya movió la propuesta, el
 servicio lanza `StateConflictError` en vez de seguir.
 
-Para la etapa 4: `retry_apply` con verificación del marcador.
 """
 from __future__ import annotations
 
@@ -76,6 +78,7 @@ class ApplyResult:
     status: S
     done: list[str] = field(default_factory=list)
     error: str | None = None
+    skipped: list[str] = field(default_factory=list)  # p. ej. el comentario ya estaba
 
 
 class TriageService:
@@ -245,9 +248,24 @@ class TriageService:
 
     # --- Aplicar -----------------------------------------------------------------------
 
-    def _apply(self, proposal_id: int, issue_number: int, maintainer: str) -> ApplyResult:
-        """`approved` → `applying` → `applied` / `apply_failed`, con un intento registrado."""
-        if not self._repo.transition(proposal_id, S.APPROVED, S.APPLYING):
+    def retry_apply(self, proposal_id: int, *, maintainer: str = "maintainer") -> ApplyResult:
+        """Reintenta una aplicación que falló. Sin reintentos automáticos: lo pide el maintainer.
+
+        El compare-and-set `apply_failed` → `applying` garantiza que dos clics en
+        "reintentar" no escriban dos veces: el segundo recibe `StateConflictError`.
+        """
+        record = self._require(proposal_id)
+        if record.status != S.APPLY_FAILED:
+            raise StateConflictError(
+                f"La propuesta {proposal_id} está en {record.status}, no en apply_failed.")
+        return self._apply(proposal_id, record.issue_number, maintainer, from_status=S.APPLY_FAILED)
+
+    def _apply(
+        self, proposal_id: int, issue_number: int, maintainer: str, *,
+        from_status: S = S.APPROVED,
+    ) -> ApplyResult:
+        """`approved`/`apply_failed` → `applying` → `applied`/`apply_failed`, con un intento registrado."""
+        if not self._repo.transition(proposal_id, from_status, S.APPLYING):
             raise StateConflictError(f"Otro proceso ya está aplicando la propuesta {proposal_id}.")
 
         attempt_id = self._repo.start_apply_attempt(proposal_id)
@@ -264,15 +282,16 @@ class TriageService:
             policy=self._policy,
         )
         done = list(result.metadata.get("done", []))
+        skipped = list(result.metadata.get("skipped", []))
         error = None if result.ok else result.content
         self._repo.finish_apply_attempt(attempt_id, ok=result.ok, error=error)
         target = S.APPLIED if result.ok else S.APPLY_FAILED
-        self._repo.transition(proposal_id, S.APPLYING, target, error=error)
+        self._repo.transition(proposal_id, S.APPLYING, target, error=error, clear_error=result.ok)
         self._trace(context.run_id, issue_number, "apply", {
             "proposal_id": proposal_id, "maintainer": maintainer,
             "result": sanitize_for_trace(result.model_dump()),
         })
-        return ApplyResult(proposal_id, target, done, error)
+        return ApplyResult(proposal_id, target, done, error, skipped)
 
     def _record_correction(self, record: ProposalRecord, final_labels: list[str], note: str) -> None:
         title = self._repo.get_issue_title(record.issue_number) or f"Issue #{record.issue_number}"

@@ -163,3 +163,34 @@ def test_permanent_failure_reports_the_step(apply, repo, tracker, num):
     assert result.metadata == {**result.metadata, "failed_step": "add_labels", "done": []}
     assert "403" in result.content
     assert tracker.writes == []
+
+
+# --- Marcador: nunca dos comentarios para la misma propuesta ---------------------------------
+
+def test_apply_skips_the_comment_if_its_marker_is_already_there(apply, repo, tracker, num):
+    n = num["N02"]
+    pid = _approved(repo, tracker, n, labels=["needs-info"], comment="Faltan datos.")
+    tracker.add_comment(n, comment_with_marker("Faltan datos.", pid))  # intento anterior
+    result = apply(pid)
+    assert result.ok
+    assert result.metadata["done"] == ["add_labels"]
+    assert result.metadata["skipped"] == ["add_comment"]
+    assert len(tracker.get_issue(n).comments) == 1
+
+
+def test_marker_of_another_proposal_does_not_count(apply, repo, tracker, num):
+    """El marcador es por propuesta: `proposal=1` no confunde a `proposal=12`."""
+    n = num["N02"]
+    pid = _approved(repo, tracker, n, labels=["needs-info"], comment="Faltan datos.")
+    tracker.add_comment(n, comment_with_marker("Otro triage.", pid + 10))
+    assert apply(pid).metadata["done"] == ["add_labels", "add_comment"]
+    assert len(tracker.get_issue(n).comments) == 2
+
+
+def test_marker_check_failure_does_not_comment(apply, repo, tracker, num):
+    n = num["N02"]
+    pid = _approved(repo, tracker, n, labels=["needs-info"], comment="Faltan datos.")
+    tracker.fail_next("get_issue", TrackerTransientError("timeout"))
+    result = apply(pid)
+    assert not result.ok and result.metadata["failed_step"] == "check_marker"
+    assert tracker.calls["add_comment"] == 0

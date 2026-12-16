@@ -178,8 +178,12 @@ class TriageRepository:
         run_id: str | None = None,
         error: str | None = None,
         review_note: str | None = None,
+        clear_error: bool = False,
     ) -> bool:
         """Pasa de `current` a `target` solo si la fila sigue en `current`.
+
+        `error` y `review_note` se conservan si no se pasan; `clear_error=True` borra el
+        error (por ejemplo, cuando un reintento termina bien).
 
         Devuelve `False` si otro proceso ya la movió (o si el id no existe). Una transición
         que la máquina de estados no permite lanza `InvalidTransitionError`.
@@ -190,11 +194,12 @@ class TriageRepository:
                 """
                 UPDATE proposals
                 SET status = ?, updated_at = ?,
-                    run_id = COALESCE(?, run_id), error = COALESCE(?, error),
+                    run_id = COALESCE(?, run_id),
+                    error = CASE WHEN ? THEN NULL ELSE COALESCE(?, error) END,
                     review_note = COALESCE(?, review_note)
                 WHERE id = ? AND status = ?
                 """,
-                (target, _now(), run_id, error, review_note, proposal_id, current),
+                (target, _now(), run_id, int(clear_error), error, review_note, proposal_id, current),
             )
         return cursor.rowcount == 1
 

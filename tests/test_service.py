@@ -324,3 +324,104 @@ def test_edit_and_reject_are_traced(tracker, repo, traces, num):
     events = {e["event"]: e for e in traces.read_all() if e["event"] in {"edit", "reject"}}
     assert events["edit"]["payload"]["changes"] == {"labels": ["bug", "area:ui"]}
     assert events["reject"]["payload"]["note"] == "ya está en el roadmap"
+
+
+# --- retry_apply (idempotencia de la escritura) ---------------------------------------------
+
+@pytest.fixture
+def duplicate_pending(tracker, repo, traces, num):
+    """N01 propuesto como duplicado de E01: etiquetas + comentario + cierre."""
+    service, _ = make_service(tracker, repo, traces, script_for("N01", num))
+    pid = _proposal_for(service.fetch_issues(), num["N01"])
+    service.process_issue(pid)
+    return service, pid
+
+
+def _comments_with_marker(tracker, number, pid):
+    return [c for c in tracker.get_issue(number).comments if proposal_marker(pid) in c.body]
+
+
+def test_retry_after_failing_post_comment_does_not_duplicate_it(duplicate_pending, repo, tracker, num):
+    """Falla el cierre, después de comentar: el reintento no vuelve a comentar."""
+    service, pid = duplicate_pending
+    n = num["N01"]
+    tracker.fail_next("close_issue", TrackerTransientError("502 Bad Gateway"))
+
+    first = service.approve(pid)
+    assert first.status == S.APPLY_FAILED and first.done == ["add_labels", "add_comment"]
+    assert tracker.get_issue(n).state == "open"
+
+    second = service.retry_apply(pid)
+    assert second.status == S.APPLIED
+    assert second.skipped == ["add_comment"] and "close_issue" in second.done
+    assert len(_comments_with_marker(tracker, n, pid)) == 1
+    assert tracker.get_issue(n).state == "closed"
+    assert tracker.get_issue(n).labels.count("duplicate") == 1  # etiquetas idempotentes
+    assert [a.ok for a in repo.list_apply_attempts(pid)] == [False, True]
+    assert repo.get_proposal(pid).error is None  # el reintento OK limpia el error
+
+
+def test_retry_after_a_timeout_that_did_write(duplicate_pending, tracker, num, monkeypatch):
+    """El caso que justifica el marcador: GitHub publicó el comentario pero la respuesta
+    no llegó (timeout). `done` dice que no se comentó; el marcador dice que sí."""
+    service, pid = duplicate_pending
+    n = num["N01"]
+    real_add_comment = tracker.add_comment
+
+    def writes_then_times_out(number, body):
+        real_add_comment(number, body)
+        raise TrackerTransientError("timeout leyendo la respuesta")
+
+    monkeypatch.setattr(tracker, "add_comment", writes_then_times_out)
+    first = service.approve(pid)
+    assert first.status == S.APPLY_FAILED and first.done == ["add_labels"]
+
+    monkeypatch.setattr(tracker, "add_comment", real_add_comment)
+    assert service.retry_apply(pid).status == S.APPLIED
+    assert len(_comments_with_marker(tracker, n, pid)) == 1
+
+
+def test_double_retry_writes_once(duplicate_pending, tracker, num):
+    service, pid = duplicate_pending
+    tracker.fail_next("add_labels", TrackerTransientError("502"))
+    service.approve(pid)
+    assert tracker.writes == []
+
+    service.retry_apply(pid)
+    writes_after_first_retry = list(tracker.writes)
+    with pytest.raises(StateConflictError):
+        service.retry_apply(pid)
+    assert tracker.writes == writes_after_first_retry
+    assert len(_comments_with_marker(tracker, num["N01"], pid)) == 1
+
+
+def test_concurrent_retries_only_one_wins(duplicate_pending, repo, tracker):
+    """Dos procesos leen `apply_failed` a la vez: el compare-and-set deja pasar a uno solo."""
+    service, pid = duplicate_pending
+    tracker.fail_next("add_labels", TrackerTransientError("502"))
+    service.approve(pid)
+    assert repo.transition(pid, S.APPLY_FAILED, S.APPLYING)  # el otro proceso ganó
+    with pytest.raises(StateConflictError):
+        service._apply(pid, repo.get_proposal(pid).issue_number, "nico", from_status=S.APPLY_FAILED)
+    assert tracker.writes == []
+
+
+def test_retry_can_fail_again_and_be_retried(duplicate_pending, repo, tracker):
+    service, pid = duplicate_pending
+    tracker.fail_next("add_labels", TrackerTransientError("502"))
+    tracker.fail_next("add_labels", TrackerTransientError("503"))
+    service.approve(pid)
+    assert service.retry_apply(pid).status == S.APPLY_FAILED
+    assert service.retry_apply(pid).status == S.APPLIED
+    assert [a.ok for a in repo.list_apply_attempts(pid)] == [False, False, True]
+
+
+@pytest.mark.parametrize("stage", ["pending_review", "applied"])
+def test_retry_only_from_apply_failed(pending, tracker, stage):
+    service, pid = pending
+    if stage == "applied":
+        service.approve(pid)
+    writes = list(tracker.writes)
+    with pytest.raises(StateConflictError):
+        service.retry_apply(pid)
+    assert tracker.writes == writes

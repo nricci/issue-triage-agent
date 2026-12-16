@@ -11,9 +11,12 @@ Reparto de responsabilidades:
   si el servicio ganó el compare-and-set). El contenido sale de la base, no de los
   argumentos: el único argumento es el id de la propuesta.
 
-Idempotencia (regla 3): `idempotent=False` y sin `retries`. Cada comentario lleva el
-marcador oculto `<!-- triage-agent:proposal=<id> -->`; verificarlo antes de reintentar
-es parte de la etapa 4.
+Idempotencia (regla 3): `idempotent=False` y sin `retries` automáticos. Cada comentario
+lleva el marcador oculto `<!-- triage-agent:proposal=<id> -->` y, antes de comentar, se
+busca ese marcador en los comentarios del issue: si ya está (un intento anterior comentó
+aunque después falló, o la respuesta se perdió por un timeout), no se comenta de nuevo.
+Agregar etiquetas y cerrar son idempotentes en el tracker, así que un reintento
+(`service.retry_apply`) vuelve a correr todo y solo el comentario necesita el chequeo.
 """
 from __future__ import annotations
 
@@ -71,6 +74,7 @@ def build_write_tools(
         proposal = record.to_proposal()
         number = proposal.issue_number
         done: list[str] = []
+        skipped: list[str] = []
         step = ""
         try:
             if proposal.labels:
@@ -78,32 +82,40 @@ def build_write_tools(
                 tracker.add_labels(number, proposal.labels)
                 done.append(step)
             if proposal.comment:
-                step = "add_comment"
-                tracker.add_comment(number, comment_with_marker(proposal.comment, proposal_id))
-                done.append(step)
+                step = "check_marker"
+                marker = proposal_marker(proposal_id)
+                comments = tracker.get_issue(number).comments
+                if any(marker in comment.body for comment in comments):
+                    skipped.append("add_comment")  # ya comentado en un intento anterior
+                else:
+                    step = "add_comment"
+                    tracker.add_comment(number, comment_with_marker(proposal.comment, proposal_id))
+                    done.append(step)
             if proposal.close:
                 step = "close_issue"
                 tracker.close_issue(number, "duplicate")
                 done.append(step)
         except Exception as exc:  # noqa: BLE001 - el servicio decide qué hacer con el fallo
-            # Se captura acá (y no en el registry) para informar qué pasos sí se hicieron:
-            # el reintento de la etapa 4 lo necesita.
+            # Se captura acá (y no en el registry) para informar qué pasos sí se hicieron.
+            # Es informativo: un timeout puede haber escrito igual, por eso el reintento
+            # no confía en `done` y vuelve a verificar el marcador.
             return ToolResult(
                 ok=False,
                 content=f"Falló {step} en el issue #{number}: {exc}",
                 metadata={
                     "error_type": type(exc).__name__, "failed_step": step,
-                    "done": done, "proposal_id": proposal_id,
+                    "done": done, "skipped": skipped, "proposal_id": proposal_id,
                 },
             )
 
         return ToolResult(
             ok=True,
             content=json.dumps(
-                {"proposal_id": proposal_id, "issue_number": number, "done": done},
+                {"proposal_id": proposal_id, "issue_number": number, "done": done,
+                 "skipped": skipped},
                 ensure_ascii=False,
             ),
-            metadata={"proposal_id": proposal_id, "done": done},
+            metadata={"proposal_id": proposal_id, "done": done, "skipped": skipped},
         )
 
     return [
