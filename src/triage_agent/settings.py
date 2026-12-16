@@ -38,9 +38,11 @@ class Settings(BaseSettings):
     traces_path: Path = Path("artifacts/traces.jsonl")
 
     # Límites del agente
-    agent_max_steps: int = Field(default=8, ge=1, le=20)
+    # Un run típico: get_issue, 3 lecturas en paralelo, get_issue_summary, la tool draft
+    # (6-7 tool calls) y un paso extra en el que el decider devuelve "final".
+    agent_max_steps: int = Field(default=10, ge=1, le=20)
     agent_max_seconds: float = Field(default=60.0, gt=0)
-    agent_max_tool_calls: int = Field(default=6, ge=1, le=20)
+    agent_max_tool_calls: int = Field(default=8, ge=1, le=20)
     request_timeout_seconds: float = Field(default=20.0, gt=0)
     max_retries: int = Field(default=2, ge=0, le=8)
 
