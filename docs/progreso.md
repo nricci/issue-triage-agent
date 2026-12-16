@@ -10,7 +10,7 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
 `escalated`, `apply_failed`), aprobar, editar, rechazar y reintentar; `ui/app.py`
 (Streamlit) que habla solo con la API; decider heurístico en `fake_decider.py` para
 docker sin key; `Dockerfile` y `docker-compose.yml` en modo fake por defecto.
-Antes de empezar: probar el duplicado contra el sandbox real (ver pendientes).
+Antes de empezar: `seed_sandbox.py --reset-new --apply` (#21 quedó cerrado como duplicado).
 
 ## Decisiones vigentes
 
@@ -51,6 +51,9 @@ Antes de empezar: probar el duplicado contra el sandbox real (ver pendientes).
   tracker, repo, trazas, `close()`). En modo fake el agente es `SeedScriptedDecider`, que
   elige el guion por el número del mensaje de usuario; como el sandbox tiene los mismos
   números, sirve también con GitHub real sin gastar Gemini. La demo y la API lo usan.
+- 2026-12-16: **GitHub acepta `state_reason="duplicate"`** en `close_issue` (verificado
+  contra el sandbox con #21: etiquetas, comentario con marcador y cierre → `applied`).
+  No hace falta fallback.
 - 2026-12-16: **Reset del sandbox**: `seed_sandbox.py --reset-new [--apply]` deja N01–N10
   como recién sembrados (quita etiquetas, borra solo comentarios con el marcador del
   agente, reabre). Sin `--apply` solo lee. `reset_plan` es pura y se testea en
@@ -112,9 +115,7 @@ Antes de empezar: probar el duplicado contra el sandbox real (ver pendientes).
   (`retries=1`) lo reintentan y `apply_triage` (sin retries) no. Timeout de las tools de
   lectura: 25 s, mayor que los 20 s de la request HTTP.
 - 2026-12-15: El fake rechaza etiquetas inexistentes en `add_labels` (GitHub las crearía
-  en silencio). `GitHubIssueTracker` (etapa 4) debería validar lo mismo para que los dos
-  modos se comporten igual. También verificar en la etapa 4 que GitHub acepte
-  `state_reason="duplicate"` en `close_issue`.
+  en silencio). `GitHubIssueTracker` valida lo mismo (etapa 4).
 - 2026-12-15: `TriageProposal` solo permite `close=True` con `duplicate_of`, y un issue
   no puede ser duplicado de sí mismo. Las etiquetas se validan contra el repo en
   `propose_triage`, no en el modelo.
@@ -155,11 +156,6 @@ Antes de empezar: probar el duplicado contra el sandbox real (ver pendientes).
 
 ## Pendientes abiertos
 
-- **Duplicado contra GitHub real sin probar**: falta correr
-  `USE_REAL_GITHUB=1 python scripts/demo_hito.py --issue 21` y aprobar, para verificar
-  el comentario con marcador y que GitHub acepte `state_reason="duplicate"` en
-  `close_issue` (sigue pendiente desde la etapa 2). Si devuelve 422, decidir el fallback
-  (p. ej. `not_planned` + etiqueta `duplicate`). Después, `seed_sandbox.py --reset-new --apply`.
 - **Base persistente + fake tracker** (etapa 5): el fake se reinicia en cada proceso y la
   base no; con `DATABASE_PATH` persistente, la API en modo fake vería triages de issues
   que el fake ya "olvidó". Definir si en modo fake la base es temporal o se resetea.
@@ -188,8 +184,9 @@ Antes de empezar: probar el duplicado contra el sandbox real (ver pendientes).
   `GitHubIssueTracker` (4d), `wiring.build_app` y demo para #21–#30 (4e) y
   `--reset-new` del sandbox (4f). Idempotencia demostrada en modo fake (fallo después de
   comentar, timeout que escribió, doble reintento). Contra el sandbox real: lectura
-  completa (listar, buscar #21 → #1, etiquetas) y escritura de etiquetas en #28 →
-  `applied`; reset aplicado. 251 tests sin red.
+  completa (listar, buscar #21 → #1, etiquetas), #28 → `applied` (etiquetas) y #21 →
+  `applied` (etiquetas, comentario con marcador y cierre como duplicado); reset probado.
+  251 tests sin red.
 - 2026-12-15: **Etapa 3 cerrada — hito cumplido.** SQLite (`memory/db.py`,
   `memory/repository.py`), tools draft y write, registry + policy, prompt con la skill,
   `GeminiDecider`, `ScriptedDecider`, `TriageService` (`fetch_issues`, `process_issue`,
