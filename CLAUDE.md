@@ -170,6 +170,8 @@ python3 -m venv .venv && pip install -r requirements.txt   # entorno (una vez)
 pytest                                                     # tests, sin red
 python scripts/seed_sandbox.py                             # dry-run del seed
 python scripts/seed_sandbox.py --apply --prune-labels      # escribe en el sandbox (lo corre Nico)
+python scripts/demo_hito.py [--yes]                        # hito etapa 3: #28 hasta applied (fake)
+USE_REAL_GEMINI=1 python scripts/demo_hito.py              # mismo hito, decide Gemini (lo corre Nico)
 python scripts/spikes/gemini_function_calling.py           # spike Gemini (usa la key real)
 python scripts/spikes/github_api.py [--comment|--cleanup]  # spike GitHub
 ```

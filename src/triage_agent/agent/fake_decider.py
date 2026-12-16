@@ -68,7 +68,7 @@ def complete_bug_script(issue_number: int) -> list[ScriptStep]:
         labels=["bug", "area:ui", "severity:high"],
         rationale=(
             "Bug completo: pasos, esperado/observado, versión y entorno. Se pierde lo escrito "
-            "(funcionalidad principal rota) → severity:high. Es la app web → area:ui. La "
-            "ninguno de los candidatos de la búsqueda tiene el mismo síntoma."
+            "(funcionalidad principal rota) → severity:high. Es la app web → area:ui. Ninguno de los "
+            "candidatos de la búsqueda tiene el mismo síntoma."
         ),
     )

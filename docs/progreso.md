@@ -5,17 +5,56 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
 
 ## Próximo paso
 
-**Etapa 3 — tools draft/write, agente, memoria SQLite y servicio** (ver plan):
-`tools/draft_tools.py` (`propose_triage` valida etiquetas contra `get_repo_labels`;
-`escalate_to_maintainer`), `tools/write_tools.py` (`apply_triage`, `kind="write"`,
-`idempotent=False`, sin retries), `tools/registry.py`, `agent/prompt.py` y
-`agent/decide.py` (la llamada a una tool draft es el final del run), `memory/db.py` y
-`memory/repository.py` (que además cumple `TriageHistory`) y `service.py` con las
-transiciones de `domain.ALLOWED_TRANSITIONS` como compare-and-set. El fake ya registra
-`writes` y simula fallos con `fail_next` para los tests de HITL e idempotencia.
+**Etapa 4 — recorridos alternativos, idempotencia completa y GitHub real** (ver plan):
+un test por recorrido en `tests/test_agent_paths.py` (needs-info, duplicado, falso amigo,
+pregunta, seguridad, prompt injection, ambiguo, feature), `service.edit()` y
+`service.reject()` con la corrección en `triage_history`, `service.retry_apply()` desde
+`apply_failed` verificando el marcador `<!-- triage-agent:proposal=<id> -->` antes de
+volver a comentar (`apply_triage` ya informa `done` y `failed_step`), y
+`GitHubIssueTracker` contra la API REST (validar etiquetas igual que el fake y probar
+`state_reason="duplicate"`). Opcional: guard `authorize` en las tools draft que limite
+el run a su issue (`workspace_ids` del contexto).
 
 ## Decisiones vigentes
 
+- 2026-12-15: **Un triage por fila de `proposals`**, desde `fetched` hasta su estado final;
+  los campos de la propuesta quedan en NULL hasta `propose_triage`. Un índice único
+  parcial impide dos triages activos del mismo issue. `issues` guarda la foto del issue.
+- 2026-12-15: **Compare-and-set adelantado a la etapa 3**: `repository.transition()` valida
+  con `can_transition` y hace `UPDATE ... WHERE id=? AND status=?` (devuelve `False` si
+  otro proceso ganó). `save_proposal` y `save_escalation` guardan contenido y estado en
+  el mismo UPDATE. `apply_attempts` ya registra cada intento. Quedan para la etapa 4 la
+  verificación del marcador y `retry_apply`.
+- 2026-12-15: **Las tools draft solo actúan sobre el triage en `processing`** del issue
+  pedido; si el modelo usa otro número, fallan con `no_active_triage`. Un resultado OK
+  lleva `metadata["terminal"]=True`; un error vuelve al modelo para que corrija.
+- 2026-12-15: **`apply_triage` recibe solo `proposal_id`**: lee el contenido aprobado de la
+  base y escribe solo si la propuesta está en `applying`; no cambia estados (eso es del
+  servicio). `visible_roles={"admin"}`, timeout 70 s. Ante un fallo informa `failed_step`
+  y `done`. No lleva guard `authorize`: la Policy ya filtra `write` sin
+  `allow_external_writes`.
+- 2026-12-15: **Contextos**: `tools/registry.py` solo arma `agent_context()`
+  (`support_agent`, drafts sí, writes no). El `ExecutionContext` con
+  `allow_external_writes=True` se crea únicamente en `service.approve()`.
+- 2026-12-15: **Prompt**: instrucciones base + `SKILL.md` + sus dos referencias, enteras
+  (~4.500 caracteres), cargadas con `SkillLoader`. `build_system_prompt` no recibe nada
+  del issue (regla 4 por construcción); el mensaje de usuario lleva solo el número.
+- 2026-12-15: **`GeminiDecider`** adapta Gemini al contrato `decide_next` sin tocar
+  `run_basic_agent`: una instancia por run guarda la conversación (con thought
+  signatures), encola las llamadas en paralelo (drafts al final), devuelve una por paso
+  y manda todas las respuestas juntas en el turno siguiente. Una draft OK devuelve
+  `final` sin llamar al modelo. Respuesta sin tool → `final` y el servicio marca `failed`.
+- 2026-12-15: **Modo fake del agente**: `ScriptedDecider` (guion fijo, mismo contrato) para
+  tests y demo; el decider heurístico para docker sin key queda para la etapa 5.
+- 2026-12-15: **Issue nuevo** = abierto, sin etiquetas y sin un triage previo que no sea
+  `failed` (en el sandbox: #21–#30). Un triage `failed` se vuelve a traer.
+- 2026-12-15: Límites por defecto del agente: `AGENT_MAX_STEPS=10` y
+  `AGENT_MAX_TOOL_CALLS=8` (un run típico usa ~7 tool calls + el paso final).
+- 2026-12-15: El hito se muestra con `scripts/demo_hito.py` (consola, fake tracker, base
+  temporal, pregunta antes de aplicar). Se agregan al árbol de `CLAUDE.md`
+  `agent/fake_decider.py`, `scripts/demo_hito.py` y los tests `test_repository.py`,
+  `test_draft_tools.py`, `test_write_tools.py`, `test_registry.py`, `test_prompt.py` y
+  `test_decide.py`.
 - 2026-12-15: **Datos semilla compartidos**: `integrations/seed_data.py` es la fuente única
   de etiquetas e issues; lo importan `scripts/seed_sandbox.py` y `FakeIssueTracker`.
   `seed_numbers()` reproduce la numeración del sandbox (E01–E20 → #1–#20, N01–N10 →
@@ -78,12 +117,32 @@ transiciones de `domain.ALLOWED_TRANSITIONS` como compare-and-set. El fake ya re
 
 ## Pendientes abiertos
 
+- **Severidad de N08 con Gemini real**: propuso `severity:medium` aunque su justificación
+  dice "pérdida de datos", que `triage-rules.md` ubica en `severity:critical` (el guion
+  usa `high`). La tabla de severidad es ambigua para pérdidas parciales y el ground
+  truth del seed para N08 no fija severidad. Revisar la skill y el dataset (etapa 6).
+- **Tokens por run**: con la skill completa en el prompt, #28 usó ~12.900 tokens de
+  entrada en 4 llamadas (el spike: 2–6k). Medir en las evals antes de recortar.
+- Gemini no siempre consulta `recall_triage_history` (en #28 no lo hizo): medirlo en las
+  evals como parte de tool selection.
+- `triage-rules.md` todavía dice que las etiquetas "se ajustan al sembrarlo": ya están
+  sembradas, se puede borrar esa línea.
+- Silenciar en `pytest.ini` el `DeprecationWarning` de `google-genai` con Python 3.14
+  (`filterwarnings = ignore:'_UnionGenericAlias' is deprecated:DeprecationWarning`).
 - Avisar a Gabriel del cambio de caso (su aprobación era para la propuesta anterior).
 - Definir si el repo se entrega público o privado (con el caso nuevo no hay conflicto en
   publicarlo).
 
 ## Historial
 
+- 2026-12-15: **Etapa 3 cerrada — hito cumplido.** SQLite (`memory/db.py`,
+  `memory/repository.py`), tools draft y write, registry + policy, prompt con la skill,
+  `GeminiDecider`, `ScriptedDecider`, `TriageService` (`fetch_issues`, `process_issue`,
+  `approve`) y `scripts/demo_hito.py`. #28 → `propose_triage` → `pending_review` →
+  aprobación → `applied`, con las etiquetas en el tracker y nada escrito antes de
+  aprobar. Probado en modo fake (tests y demo) y con Gemini real
+  (`gemini-3.1-flash-lite`, fake de GitHub): 4 tools, 4 llamadas, ~12,9k/178 tokens,
+  `bug, severity:medium, area:ui`. 168 tests sin red.
 - 2026-12-15: **Etapa 2 cerrada.** `domain.py` (modelos y máquina de estados),
   `integrations/base.py` (Protocol `IssueTracker` y errores), `seed_data.py` +
   `FakeIssueTracker`, `memory/history.py` y las 5 tools de lectura en
