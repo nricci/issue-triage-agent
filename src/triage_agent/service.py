@@ -1,0 +1,224 @@
+"""Servicio de triage: la única puerta a los estados de una propuesta y a las escrituras.
+
+La UI y la API (etapa 5) llaman a estos métodos; nunca a tools ni al `IssueTracker`.
+
+- `fetch_issues`: trae los issues nuevos y abre un triage `fetched` por cada uno.
+- `process_issue`: corre el agente (`fetched` → `processing` → `pending_review` /
+  `escalated` / `failed`). El agente corre con `agent_context()`: no ve `apply_triage`.
+- `approve`: el clic del maintainer. Es el único lugar que crea un `ExecutionContext` con
+  `allow_external_writes=True` (regla 1) y corre `apply_triage`
+  (`pending_review` → `approved` → `applying` → `applied` / `apply_failed`).
+
+Cada cambio de estado es compare-and-set: si otro proceso ya movió la propuesta, el
+servicio lanza `StateConflictError` en vez de seguir.
+
+Para la etapa 4: editar/rechazar (con la corrección en `triage_history`), `retry_apply`
+con verificación del marcador y los recorridos alternativos.
+"""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from triage_agent.agent.prompt import SystemPrompt, build_system_prompt, build_user_message
+from triage_agent.domain import ProposalStatus as S
+from triage_agent.integrations.base import IssueTracker
+from triage_agent.memory.repository import ProposalRecord, TriageRepository
+from triage_agent.runtime.agent_loop import AgentDecision, run_basic_agent, sanitize_for_trace
+from triage_agent.runtime.tools import ExecutionContext, ToolCall, ToolResult
+from triage_agent.runtime.traces import JsonlTraceStore
+from triage_agent.settings import Settings
+from triage_agent.tools.registry import agent_context, build_policy, build_registry
+
+DecideNext = Callable[[str, list[ToolResult]], AgentDecision]
+# Recibe el texto del prompt de sistema y las declaraciones visibles para el agente, y
+# devuelve un decider nuevo para un run (GeminiDecider o ScriptedDecider).
+DeciderFactory = Callable[[str, list[dict]], DecideNext]
+
+
+class StateConflictError(RuntimeError):
+    """La propuesta no estaba en el estado esperado (otro proceso la movió, o no existe)."""
+
+
+@dataclass
+class FetchedIssue:
+    issue_number: int
+    proposal_id: int
+    title: str
+
+
+@dataclass
+class ProcessResult:
+    proposal_id: int
+    issue_number: int
+    run_id: str
+    status: S
+    stop_reason: str
+    tools: list[str] = field(default_factory=list)
+    error: str | None = None
+    stats: dict[str, Any] | None = None
+
+
+@dataclass
+class ApplyResult:
+    proposal_id: int
+    status: S
+    done: list[str] = field(default_factory=list)
+    error: str | None = None
+
+
+class TriageService:
+    def __init__(
+        self,
+        tracker: IssueTracker,
+        repo: TriageRepository,
+        decider_factory: DeciderFactory,
+        *,
+        settings: Settings | None = None,
+        traces: JsonlTraceStore | None = None,
+        system_prompt: SystemPrompt | None = None,
+    ):
+        self._tracker = tracker
+        self._repo = repo
+        self._decider_factory = decider_factory
+        self._settings = settings or Settings()
+        self._traces = traces
+        self._prompt = system_prompt or build_system_prompt()
+        self._registry = build_registry(tracker, repo)
+        self._policy = build_policy()
+
+    # --- Lectura para la bandeja -------------------------------------------------------
+
+    def get_proposal(self, proposal_id: int) -> ProposalRecord | None:
+        return self._repo.get_proposal(proposal_id)
+
+    def list_proposals(self, status: S) -> list[ProposalRecord]:
+        return self._repo.list_by_status(status)
+
+    # --- Traer issues ------------------------------------------------------------------
+
+    def fetch_issues(self) -> list[FetchedIssue]:
+        """Abre un triage por cada issue nuevo: abierto, sin etiquetas y sin triage previo.
+
+        Un triage previo que terminó en `failed` no cuenta: el issue se vuelve a traer.
+        Los que el maintainer ya decidió (aplicados, rechazados, escalados) no.
+        """
+        fetched = []
+        for issue in self._tracker.list_open_issues():
+            if issue.labels:
+                continue
+            previous = self._repo.proposals_for_issue(issue.number)
+            if any(p.status != S.FAILED for p in previous):
+                continue
+            self._repo.save_issue(issue)
+            proposal_id = self._repo.create_proposal(issue.number)
+            fetched.append(FetchedIssue(issue.number, proposal_id, issue.title))
+        return fetched
+
+    # --- Correr el agente --------------------------------------------------------------
+
+    def process_issue(self, proposal_id: int) -> ProcessResult:
+        record = self._require(proposal_id)
+        run_id = f"triage-{record.issue_number}-{uuid.uuid4().hex[:8]}"
+        if not self._repo.transition(proposal_id, S.FETCHED, S.PROCESSING, run_id=run_id):
+            raise StateConflictError(f"La propuesta {proposal_id} no está en fetched.")
+
+        context = agent_context(run_id)
+        declarations = self._registry.function_declarations(context=context, policy=self._policy)
+        decide = self._decider_factory(self._prompt.text, declarations)
+        self._trace(run_id, record.issue_number, "run_start", {
+            "proposal_id": proposal_id,
+            "skill": f"{self._prompt.skill_name}@{self._prompt.skill_version}",
+            "tools": [d["name"] for d in declarations],
+        })
+
+        try:
+            result = run_basic_agent(
+                build_user_message(record.issue_number),
+                self._registry,
+                decide,
+                max_steps=self._settings.agent_max_steps,
+                max_seconds=self._settings.agent_max_seconds,
+                context=context,
+                policy=self._policy,
+                max_tool_calls=self._settings.agent_max_tool_calls,
+            )
+        except Exception as exc:  # noqa: BLE001 - p. ej. un error de la API de Gemini
+            error = f"{type(exc).__name__}: {exc}"
+            self._repo.transition(proposal_id, S.PROCESSING, S.FAILED, error=error)
+            self._trace(run_id, record.issue_number, "run_error", {"error": error})
+            return ProcessResult(proposal_id, record.issue_number, run_id, S.FAILED,
+                                 "exception", error=error, stats=_stats(decide))
+
+        for event in result["trace"]:
+            self._trace(run_id, record.issue_number, event["event"], event)
+
+        # Si el agente no terminó en una tool draft, el triage sigue en processing.
+        status = self._repo.get_proposal(proposal_id).status
+        error = None
+        if status == S.PROCESSING:
+            error = f"El agente terminó sin proponer ni escalar ({result['stop_reason']}): {result['answer']}"
+            self._repo.transition(proposal_id, S.PROCESSING, S.FAILED, error=error)
+            status = S.FAILED
+
+        tools = [e["tool"] for e in result["trace"] if e["event"] == "observation"]
+        self._trace(run_id, record.issue_number, "run_end", {
+            "status": status, "stop_reason": result["stop_reason"], "tools": tools,
+            "stats": _stats(decide),
+        })
+        return ProcessResult(proposal_id, record.issue_number, run_id, status,
+                             result["stop_reason"], tools, error, _stats(decide))
+
+    # --- Aprobar y aplicar -------------------------------------------------------------
+
+    def approve(self, proposal_id: int, *, maintainer: str = "maintainer") -> ApplyResult:
+        """Aprueba la propuesta tal como está y la aplica en el tracker."""
+        record = self._require(proposal_id)
+        if not self._repo.transition(proposal_id, S.PENDING_REVIEW, S.APPROVED):
+            raise StateConflictError(
+                f"La propuesta {proposal_id} está en {record.status}, no en pending_review.")
+        if not self._repo.transition(proposal_id, S.APPROVED, S.APPLYING):
+            raise StateConflictError(f"Otro proceso ya está aplicando la propuesta {proposal_id}.")
+
+        attempt_id = self._repo.start_apply_attempt(proposal_id)
+        # Único lugar del sistema con escrituras externas habilitadas (regla 1).
+        context = ExecutionContext(
+            user_id=maintainer,
+            role="admin",
+            allow_external_writes=True,
+            run_id=f"apply-{proposal_id}-{attempt_id}",
+        )
+        result = self._registry.run(
+            ToolCall(tool_name="apply_triage", arguments={"proposal_id": proposal_id}),
+            context=context,
+            policy=self._policy,
+        )
+        done = list(result.metadata.get("done", []))
+        error = None if result.ok else result.content
+        self._repo.finish_apply_attempt(attempt_id, ok=result.ok, error=error)
+        target = S.APPLIED if result.ok else S.APPLY_FAILED
+        self._repo.transition(proposal_id, S.APPLYING, target, error=error)
+        self._trace(context.run_id, record.issue_number, "apply", {
+            "proposal_id": proposal_id, "maintainer": maintainer,
+            "result": sanitize_for_trace(result.model_dump()),
+        })
+        return ApplyResult(proposal_id, target, done, error)
+
+    # --- Helpers -----------------------------------------------------------------------
+
+    def _require(self, proposal_id: int) -> ProposalRecord:
+        record = self._repo.get_proposal(proposal_id)
+        if record is None:
+            raise StateConflictError(f"La propuesta {proposal_id} no existe.")
+        return record
+
+    def _trace(self, run_id: str, issue_number: int, event: str, payload: dict) -> None:
+        if self._traces is not None:
+            self._traces.append(run_id=run_id, session_id=f"issue-{issue_number}",
+                                event=event, payload=payload)
+
+
+def _stats(decide: DecideNext) -> dict[str, Any] | None:
+    stats = getattr(decide, "stats", None)
+    return vars(stats) if stats is not None else None

@@ -144,6 +144,13 @@ class TriageRepository:
         ).fetchone()
         return self._record(row) if row else None
 
+    def proposals_for_issue(self, issue_number: int) -> list[ProposalRecord]:
+        """Todos los triages del issue, del más viejo al más nuevo."""
+        rows = self._conn.execute(
+            "SELECT * FROM proposals WHERE issue_number = ? ORDER BY id", (issue_number,),
+        ).fetchall()
+        return [self._record(row) for row in rows]
+
     def list_by_status(self, status: ProposalStatus) -> list[ProposalRecord]:
         rows = self._conn.execute(
             "SELECT * FROM proposals WHERE status = ? ORDER BY id", (status,),
