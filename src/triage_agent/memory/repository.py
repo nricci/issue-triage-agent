@@ -94,6 +94,9 @@ class TriageRepository:
     def __init__(self, conn: sqlite3.Connection):
         self._conn = conn
 
+    def close(self) -> None:
+        self._conn.close()
+
     # --- Issues --------------------------------------------------------------------
 
     def save_issue(self, issue: Issue) -> None:

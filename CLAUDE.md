@@ -124,14 +124,16 @@ issue-triage-agent/
 │       │   └── repository.py  # issues, proposals, triage_history, apply_attempts,
 │       │                      # transiciones compare-and-set (etapa 3)
 │       ├── service.py         # fetch_issues, process_issue, approve, edit, reject,
-│       │                      # retry_apply: única puerta a estados y escrituras (etapa 3)
+│       │                      # retry_apply: única puerta a estados y escrituras
+│       ├── wiring.py          # build_app(settings): único lugar que lee USE_REAL_* y
+│       │                      # arma tracker, base, decider y servicio (demo y API)
 │       └── api/
 │           └── main.py        # FastAPI (etapa 5)
 ├── ui/
 │   └── app.py                 # Streamlit: issues nuevos + bandeja del maintainer (etapa 5)
 ├── scripts/
 │   ├── seed_sandbox.py        # siembra issues ficticios y etiquetas en el repo sandbox
-│   ├── demo_hito.py           # demo de consola del hito de la etapa 3 (etapa 3)
+│   ├── demo_hito.py           # demo de consola: un issue del seed hasta applied
 │   └── spikes/                # pruebas descartables de la etapa 1 (no se testean)
 ├── tests/
 │   ├── conftest.py            # fixtures: fake tracker, fake provider, db temporal
@@ -146,7 +148,8 @@ issue-triage-agent/
 │   ├── test_decide.py         # GeminiDecider con cliente fake + run_basic_agent
 │   ├── test_repository.py     # esquema SQLite, compare-and-set, intentos e historial
 │   ├── test_agent_paths.py    # un test por recorrido
-│   ├── test_service.py        # HITL, idempotencia, "nunca sin aprobación"
+│   ├── test_service.py        # HITL, edit/reject, retry_apply, "nunca sin aprobación"
+│   ├── test_wiring.py         # armado según settings: fake por defecto
 │   └── test_api.py
 ├── evals/
 │   ├── dataset/
@@ -159,7 +162,8 @@ issue-triage-agent/
 
 **Dependencias entre capas** (de arriba hacia abajo; nunca al revés):
 `ui → api → service → agent / tools / memory → integrations → runtime / domain`.
-La UI y la API nunca llaman a tools ni al `IssueTracker` directamente.
+La UI y la API nunca llaman a tools ni al `IssueTracker` directamente. `wiring.py` es el
+punto de armado: la API y los scripts lo usan para obtener el servicio.
 
 ## Comandos
 
@@ -171,8 +175,9 @@ python3 -m venv .venv && pip install -r requirements.txt   # entorno (una vez)
 pytest                                                     # tests, sin red
 python scripts/seed_sandbox.py                             # dry-run del seed
 python scripts/seed_sandbox.py --apply --prune-labels      # escribe en el sandbox (lo corre Nico)
-python scripts/demo_hito.py [--yes]                        # hito etapa 3: #28 hasta applied (fake)
-USE_REAL_GEMINI=1 python scripts/demo_hito.py              # mismo hito, decide Gemini (lo corre Nico)
+python scripts/demo_hito.py [--issue N] [--yes]            # #21–#30 hasta applied (fake; default #28)
+USE_REAL_GEMINI=1 python scripts/demo_hito.py              # mismo flujo, decide Gemini (lo corre Nico)
+USE_REAL_GITHUB=1 python scripts/demo_hito.py --issue 28   # escribe en el sandbox (lo corre Nico)
 python scripts/spikes/gemini_function_calling.py           # spike Gemini (usa la key real)
 python scripts/spikes/github_api.py [--comment|--cleanup]  # spike GitHub
 ```

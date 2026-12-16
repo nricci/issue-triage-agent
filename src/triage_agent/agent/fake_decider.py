@@ -5,14 +5,20 @@
 Lo usan los tests del servicio y la demo del hito. No decide nada: el guion ya dice qué
 tool llamar; lo que se prueba es todo lo demás (loop, registry, policy, base, servicio).
 
+`SeedScriptedDecider` elige el guion de `script_for` según el número de issue del mensaje
+de usuario: es el decider del modo fake que arma `wiring.py` (demo y API sin key). Como el
+sandbox tiene los mismos números que el seed, también sirve con GitHub real.
+
 El decider heurístico para docker sin key de Gemini queda para la etapa 5.
 """
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 
 from triage_agent.runtime.agent_loop import AgentDecision
+from triage_agent.integrations.seed_data import seed_numbers
 from triage_agent.runtime.tools import ToolResult
 
 ScriptStep = tuple[str, dict]
@@ -172,3 +178,31 @@ def script_for(key: str, num: dict[str, int]) -> list[ScriptStep]:
     if key not in scripts:
         raise KeyError(f"No hay guion para {key}: solo para los issues nuevos N01–N10.")
     return scripts[key]()
+
+
+_ISSUE_NUMBER = re.compile(r"#(\d+)")
+
+
+class SeedScriptedDecider:
+    """Decider fake por run: en la primera llamada toma el número del issue del mensaje de
+    usuario y sigue el guion de `script_for`. Sin guion para ese issue, termina sin
+    proponer (el servicio lo marca `failed`, igual que un modelo que no usa una tool)."""
+
+    def __init__(self):
+        self._inner: ScriptedDecider | None = None
+        self._by_number = {number: key for key, number in seed_numbers().items()}
+
+    def __call__(self, user_message: str, observations: list[ToolResult]) -> AgentDecision:
+        if self._inner is None:
+            match = _ISSUE_NUMBER.search(user_message)
+            key = self._by_number.get(int(match.group(1))) if match else None
+            try:
+                script = script_for(key, seed_numbers()) if key else None
+            except KeyError:
+                script = None
+            if script is None:
+                return AgentDecision(action="final", final_answer=json.dumps(
+                    {"error": "sin_guion", "mensaje": "El modo fake solo tiene guiones para #21–#30."},
+                    ensure_ascii=False))
+            self._inner = ScriptedDecider(script)
+        return self._inner(user_message, observations)
