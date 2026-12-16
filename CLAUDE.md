@@ -107,7 +107,7 @@ issue-triage-agent/
 │       │   ├── base.py        # IssueTracker (Protocol) y errores
 │       │   ├── seed_data.py   # etiquetas e issues del sandbox: los usan el seed y el fake
 │       │   ├── fake.py        # FakeIssueTracker con los datos de seed_data.py
-│       │   └── github.py      # GitHubIssueTracker contra la API REST (etapa 4)
+│       │   └── github.py      # GitHubIssueTracker contra la API REST (httpx)
 │       ├── tools/
 │       │   ├── read_tools.py  # get_issue, search_similar_issues, get_issue_summary,
 │       │   │                  # get_repo_labels, recall_triage_history (etapa 2)
@@ -137,6 +137,7 @@ issue-triage-agent/
 │   ├── conftest.py            # fixtures: fake tracker, fake provider, db temporal
 │   ├── test_domain.py         # modelos del dominio y máquina de estados
 │   ├── test_integrations.py   # contrato IssueTracker, errores y FakeIssueTracker
+│   ├── test_github.py         # GitHubIssueTracker con httpx.MockTransport (sin red)
 │   ├── test_read_tools.py
 │   ├── test_draft_tools.py    # propose_triage y escalate_to_maintainer
 │   ├── test_write_tools.py    # apply_triage: policy, marcador, fallos sin reintento
