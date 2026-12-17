@@ -110,6 +110,31 @@ def test_propose_close_without_duplicate_is_invalid(run, pid, num):
     assert "duplicate_of" in result.content
 
 
+@pytest.mark.parametrize("overrides, problem", [
+    # C08 de la corrida 2: duplicate_of y comentario "cerramos", pero sin cerrar.
+    ({"labels": ["bug", "duplicate"], "duplicate_of": "E01"}, "close=true"),
+    # C09 de la corrida 2: cierra como duplicado sin la etiqueta.
+    ({"labels": ["bug"], "duplicate_of": "E01", "close": True}, "etiqueta `duplicate`"),
+    ({"labels": ["bug", "duplicate"]}, "requiere duplicate_of"),
+])
+def test_propose_rejects_an_incomplete_duplicate(run, repo, pid, num, overrides, problem):
+    if "duplicate_of" in overrides:
+        overrides = {**overrides, "duplicate_of": num[overrides["duplicate_of"]]}
+    result = run("propose_triage", **_bug(num["N08"], **overrides))
+    assert not result.ok
+    assert result.metadata["error_type"] == "inconsistent_duplicate"
+    assert problem in result.content
+    assert repo.get_proposal(pid).status == S.PROCESSING  # el modelo puede corregir
+
+
+def test_propose_incomplete_duplicate_then_corrected(run, repo, tracker, num):
+    pid = _start_triage(repo, tracker, num["N01"])
+    args = dict(labels=["bug", "duplicate"], duplicate_of=num["E01"], comment="Mismo problema.")
+    assert not run("propose_triage", **_bug(num["N01"], **args)).ok
+    assert run("propose_triage", **_bug(num["N01"], **args, close=True)).ok
+    assert repo.get_proposal(pid).status == S.PENDING_REVIEW
+
+
 def test_propose_duplicate_of_itself_is_invalid(run, pid, num):
     result = run("propose_triage", **_bug(num["N08"], duplicate_of=num["N08"]))
     assert not result.ok and result.metadata["error_type"] == "invalid_proposal"

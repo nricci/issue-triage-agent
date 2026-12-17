@@ -242,6 +242,7 @@ def test_edit_can_add_a_comment_that_gets_the_marker(pending, tracker, num):
     ({"labels": ["bug", "prioridad-alta"]}, "unknown_labels"),
     ({"duplicate_of": 9999, "close": True}, "duplicate_not_found"),
     ({"close": True}, "invalid_proposal"),
+    ({"duplicate_of": 1, "close": True}, "inconsistent_duplicate"),  # falta la etiqueta
 ])
 def test_edit_is_validated_like_propose_triage(pending, repo, tracker, changes, error_type):
     service, pid = pending

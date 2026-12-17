@@ -23,6 +23,7 @@ from triage_agent.tools.read_tools import DEFAULT_TIMEOUT_S
 
 EscalationReason = Literal["security", "ambiguous", "other"]
 
+DUPLICATE_LABEL = "duplicate"
 RUN_ENDS = "El run termina acá; decide el maintainer."
 
 
@@ -131,10 +132,37 @@ def validate_proposal(tracker: IssueTracker, data: dict) -> TriageProposal:
                 "duplicate_not_found", duplicate_of=duplicate_of,
             ) from None
     try:
-        return TriageProposal(**{**data, "labels": labels})
+        proposal = TriageProposal(**{**data, "labels": labels})
     except ValidationError as exc:
         messages = "; ".join(error["msg"] for error in exc.errors(include_url=False))
         raise InvalidProposalError(f"Propuesta inválida: {messages}", "invalid_proposal") from None
+    _check_duplicate_coherence(proposal)
+    return proposal
+
+
+def _check_duplicate_coherence(proposal: TriageProposal) -> None:
+    """Un duplicado se propone completo o no se propone (hallazgo de las evals, etapa 6).
+
+    En la corrida 2, Gemini marcó `duplicate_of` con un comentario que decía "cerramos" pero
+    sin `close`, y cerró otro sin la etiqueta `duplicate`. La skill ya lo pedía; la regla se
+    valida acá para que el error vuelva al modelo (y al maintainer, si edita) y se corrija.
+    Ante la duda, la skill dice no marcar duplicado: mencionar el candidato y dejar abierto.
+    """
+    has_label = DUPLICATE_LABEL in proposal.labels
+    problems = []
+    if proposal.duplicate_of is not None and not has_label:
+        problems.append(f"falta la etiqueta `{DUPLICATE_LABEL}`")
+    if proposal.duplicate_of is not None and not proposal.close:
+        problems.append("falta close=true")
+    if has_label and proposal.duplicate_of is None:
+        problems.append("la etiqueta `duplicate` requiere duplicate_of")
+    if problems:
+        raise InvalidProposalError(
+            "Duplicado incompleto: " + "; ".join(problems) + ". Un duplicado claro lleva la "
+            f"etiqueta `{DUPLICATE_LABEL}`, duplicate_of y close=true. Si no es un duplicado "
+            "claro, no marques duplicate_of ni la etiqueta: mencioná el candidato y dejalo abierto.",
+            "inconsistent_duplicate", problems=problems,
+        )
 
 
 # --- Tools ---------------------------------------------------------------------------------
