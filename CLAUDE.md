@@ -77,7 +77,7 @@ issue-triage-agent/
 ├── .env.example               # variables de entorno sin secretos
 ├── .gitignore
 ├── requirements.txt           # dependencias
-├── pytest.ini                 # pythonpath = src, testpaths = tests
+├── pytest.ini                 # pythonpath = src y la raíz (evals), testpaths = tests
 ├── Dockerfile                 # imagen única para api y ui
 ├── .dockerignore              # el build no lleva .env, .venv, data ni artifacts
 ├── docker-compose.yml         # servicios api + ui, modo fake por defecto
@@ -153,12 +153,14 @@ issue-triage-agent/
 │   ├── test_wiring.py         # armado según settings: fake por defecto
 │   ├── test_seed_sandbox.py   # --reset-new del seed (MockTransport, sin red)
 │   ├── test_api.py            # endpoints con TestClient y mapeo de errores
-│   └── test_ui.py             # UI con streamlit AppTest contra la API real (fake)
+│   ├── test_ui.py             # UI con streamlit AppTest contra la API real (fake)
+│   └── test_evals.py          # dataset, métricas y smoke del runner (heurística)
 ├── evals/
 │   ├── dataset/
-│   │   └── cases.jsonl        # issues ficticios + ground truth (etapa 6)
-│   ├── run_evals.py           # corre el dataset y calcula métricas (etapa 6)
-│   └── results/               # <fecha>.json + traces JSONL de cada corrida (etapa 6)
+│   │   └── cases.jsonl        # 18 issues ficticios (#101–#118) + ground truth por recorrido
+│   ├── metrics.py             # métricas puras: etiquetas, duplicados, tools, resumen
+│   ├── run_evals.py           # corre cada caso aislado por el servicio y guarda resultados
+│   └── results/               # <fecha>-<decider>-<label>.json + .traces.jsonl por corrida
 ├── data/                      # SQLite local (ignorado por git)
 └── artifacts/                 # traces de ejecución local (ignorado por git)
 ```
@@ -185,6 +187,8 @@ USE_REAL_GITHUB=1 python scripts/demo_hito.py --issue 28   # escribe en el sandb
 uvicorn triage_agent.api.main:create_app --factory --app-dir src   # API en :8000 (/docs)
 API_URL=http://localhost:8000 streamlit run ui/app.py      # UI en :8501
 docker compose up --build                                  # api + ui en modo fake (lo corre Nico)
+python evals/run_evals.py [--case C08] [--label x]         # evals con la heurística, sin red
+python evals/run_evals.py --decider gemini --label corrida1 # evals con Gemini (lo corre Nico)
 python scripts/spikes/gemini_function_calling.py           # spike Gemini (usa la key real)
 python scripts/spikes/github_api.py [--comment|--cleanup]  # spike GitHub
 ```
