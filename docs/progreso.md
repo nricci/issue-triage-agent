@@ -7,10 +7,7 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
 
 **Etapa 6 — Evals** (ver plan): `evals/dataset/cases.jsonl` con issues ficticios y ground
 truth por recorrido, `evals/run_evals.py` con métricas (tipo, etiquetas, duplicados,
-escalado, tool selection, tokens) y resultados en `evals/results/`. Antes: Nico corre
-`docker compose up --build` desde un clon limpio (en esta sesión el daemon de Docker
-estaba apagado; el compose se validó con `docker compose config` y los comandos de la
-imagen se probaron fuera de Docker).
+escalado, tool selection, tokens) y resultados en `evals/results/`.
 
 ## Decisiones vigentes
 
@@ -209,8 +206,6 @@ imagen se probaron fuera de Docker).
   (`filterwarnings = ignore:'_UnionGenericAlias' is deprecated:DeprecationWarning`).
   También `StarletteDeprecationWarning` del `TestClient` (sugiere `httpx2`; aparece con
   starlette 1.10).
-- **Probar `docker compose up --build`** desde un clon limpio (Nico; el daemon estaba
-  apagado en la sesión de la etapa 5).
 - Avisar a Gabriel del cambio de caso (su aprobación era para la propuesta anterior).
 - Definir si el repo se entrega público o privado (con el caso nuevo no hay conflicto en
   publicarlo).
@@ -221,8 +216,10 @@ imagen se probaron fuera de Docker).
   (5b), decider heurístico (5c), UI Streamlit (5d) y Docker (5e). Recorrido probado en la
   UI real (uvicorn + streamlit locales, modo fake): traer → procesar todos (9 en revisión,
   1 escalado) → aprobar #21 (etiquetas, comentario y cierre). 303 tests sin red, incluidos
-  los de la API (`TestClient`) y la UI (`AppTest`). Falta que Nico pruebe
-  `docker compose up --build`.
+  los de la API (`TestClient`) y la UI (`AppTest`). `docker compose up --build` probado
+  por Nico en su copia de trabajo (no en un clon limpio; `.dockerignore` deja afuera lo
+  local): build en ~34 s, la UI espera al healthcheck y desde la UI en Docker se trajeron
+  y procesaron los 10 issues y se abrió la bandeja, todo con 200.
 - 2026-12-16: **Etapa 4 cerrada.** Recorridos alternativos (4a), `edit` y `reject` con
   la corrección en el historial (4b), marcador verificado + `retry_apply` (4c),
   `GitHubIssueTracker` (4d), `wiring.build_app` y demo para #21–#30 (4e) y
