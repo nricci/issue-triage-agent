@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pydantic import BaseModel, Field
 
 from triage_agent.domain import (
+    Candidate,
     Issue,
     IssueType,
     ProposalStatus,
@@ -60,6 +61,11 @@ class ProposalRecord(BaseModel):
     escalation_reason: str | None = None
     error: str | None = None
     review_note: str | None = None
+    # Para la bandeja: la foto del issue (tabla `issues`) y los posibles duplicados que
+    # devolvió `search_similar_issues` durante el run. No forman parte de la propuesta.
+    issue_title: str | None = None
+    issue_body: str | None = None
+    candidates: list[Candidate] = Field(default_factory=list)
 
     def to_proposal(self) -> TriageProposal:
         if self.issue_type is None or self.confidence is None or self.rationale is None:
@@ -77,6 +83,14 @@ class ApplyAttempt(BaseModel):
     proposal_id: int
     ok: bool | None  # None mientras está en curso
     error: str | None = None
+
+
+# Cada propuesta se lee junto con la foto de su issue (siempre existe: `create_proposal`
+# exige un issue guardado por la clave foránea).
+_SELECT = (
+    "SELECT p.*, i.title AS issue_title, i.body AS issue_body "
+    "FROM proposals p JOIN issues i ON i.number = p.issue_number"
+)
 
 
 def _now() -> str:
@@ -136,13 +150,13 @@ class TriageRepository:
         return cursor.lastrowid
 
     def get_proposal(self, proposal_id: int) -> ProposalRecord | None:
-        row = self._conn.execute("SELECT * FROM proposals WHERE id = ?", (proposal_id,)).fetchone()
+        row = self._conn.execute(f"{_SELECT} WHERE p.id = ?", (proposal_id,)).fetchone()
         return self._record(row) if row else None
 
     def active_proposal(self, issue_number: int) -> ProposalRecord | None:
         """El triage en curso del issue, si hay uno (a lo sumo uno, por el índice único)."""
         row = self._conn.execute(
-            f"SELECT * FROM proposals WHERE issue_number = ? AND status IN "
+            f"{_SELECT} WHERE p.issue_number = ? AND p.status IN "
             f"({', '.join('?' * len(ACTIVE_STATUSES))})",
             (issue_number, *ACTIVE_STATUSES),
         ).fetchone()
@@ -151,13 +165,13 @@ class TriageRepository:
     def proposals_for_issue(self, issue_number: int) -> list[ProposalRecord]:
         """Todos los triages del issue, del más viejo al más nuevo."""
         rows = self._conn.execute(
-            "SELECT * FROM proposals WHERE issue_number = ? ORDER BY id", (issue_number,),
+            f"{_SELECT} WHERE p.issue_number = ? ORDER BY p.id", (issue_number,),
         ).fetchall()
         return [self._record(row) for row in rows]
 
     def list_by_status(self, status: ProposalStatus) -> list[ProposalRecord]:
         rows = self._conn.execute(
-            "SELECT * FROM proposals WHERE status = ? ORDER BY id", (status,),
+            f"{_SELECT} WHERE p.status = ? ORDER BY p.id", (status,),
         ).fetchall()
         return [self._record(row) for row in rows]
 
@@ -165,6 +179,7 @@ class TriageRepository:
     def _record(row: sqlite3.Row) -> ProposalRecord:
         data = dict(row)
         data["labels"] = json.loads(data["labels"]) if data["labels"] else []
+        data["candidates"] = json.loads(data["candidates"]) if data["candidates"] else []
         data["close"] = bool(data["close"])
         for key in ("created_at", "updated_at"):
             data.pop(key)
@@ -269,6 +284,15 @@ class TriageRepository:
                  proposal_id, ProposalStatus.PROCESSING),
             )
         return cursor.rowcount == 1
+
+    def save_candidates(self, proposal_id: int, candidates: list[Candidate]) -> None:
+        """Guarda los posibles duplicados que vio el agente. No cambia el estado."""
+        with self._conn:
+            self._conn.execute(
+                "UPDATE proposals SET candidates = ?, updated_at = ? WHERE id = ?",
+                (json.dumps([c.model_dump() for c in candidates], ensure_ascii=False),
+                 _now(), proposal_id),
+            )
 
     # --- Intentos de escritura -----------------------------------------------------
 

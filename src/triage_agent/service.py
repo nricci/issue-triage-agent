@@ -22,13 +22,14 @@ servicio lanza `StateConflictError` en vez de seguir.
 """
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from triage_agent.agent.prompt import SystemPrompt, build_system_prompt, build_user_message
+from triage_agent.domain import Candidate, Label, TriageCorrection
 from triage_agent.domain import ProposalStatus as S
-from triage_agent.domain import TriageCorrection
 from triage_agent.integrations.base import IssueTracker
 from triage_agent.memory.repository import ProposalRecord, TriageRepository
 from triage_agent.runtime.agent_loop import AgentDecision, run_basic_agent, sanitize_for_trace
@@ -109,6 +110,10 @@ class TriageService:
     def list_proposals(self, status: S) -> list[ProposalRecord]:
         return self._repo.list_by_status(status)
 
+    def repo_labels(self) -> list[Label]:
+        """Etiquetas del repo, para que el maintainer edite eligiendo solo las que existen (regla 7)."""
+        return self._tracker.list_labels()
+
     # --- Traer issues ------------------------------------------------------------------
 
     def fetch_issues(self) -> list[FetchedIssue]:
@@ -166,6 +171,7 @@ class TriageService:
 
         for event in result["trace"]:
             self._trace(run_id, record.issue_number, event["event"], event)
+        self._repo.save_candidates(proposal_id, _seen_candidates(result["trace"]))
 
         # Si el agente no terminó en una tool draft, el triage sigue en processing.
         status = self._repo.get_proposal(proposal_id).status
@@ -312,6 +318,25 @@ class TriageService:
         if self._traces is not None:
             self._traces.append(run_id=run_id, session_id=f"issue-{issue_number}",
                                 event=event, payload=payload)
+
+
+def _seen_candidates(trace: list[dict]) -> list[Candidate]:
+    """Los posibles duplicados que devolvió `search_similar_issues` en el run, sin repetir.
+
+    Salen de las observaciones del propio run (no de releer el tracker): la bandeja muestra
+    exactamente lo que el agente tuvo a la vista al decidir.
+    """
+    seen: dict[int, Candidate] = {}
+    for event in trace:
+        if event["event"] != "observation" or event["tool"] != "search_similar_issues":
+            continue
+        observation = event["observation"]
+        if not observation["ok"]:
+            continue
+        for item in json.loads(observation["content"]).get("candidates", []):
+            candidate = Candidate.model_validate(item)
+            seen.setdefault(candidate.number, candidate)
+    return list(seen.values())
 
 
 def _required_note(note: str) -> str:

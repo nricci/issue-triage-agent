@@ -4,7 +4,7 @@ import sqlite3
 import pytest
 
 from triage_agent.domain import ProposalStatus as S
-from triage_agent.domain import TriageCorrection, TriageProposal
+from triage_agent.domain import Candidate, TriageCorrection, TriageProposal
 from triage_agent.memory.db import connect
 from triage_agent.memory.history import TriageHistory
 from triage_agent.memory.repository import (
@@ -206,8 +206,8 @@ def test_history_survives_reconnection(tmp_path):
     assert second.search("search tildes")[0].final_labels == ["bug", "severity:medium"]
 
 
-def test_old_database_gets_the_review_note_column(tmp_path):
-    """Una base creada antes de la etapa 4 (sin `review_note`) se migra al abrirla."""
+def test_old_database_gets_the_new_columns(tmp_path):
+    """Una base creada antes de la etapa 4 (sin `review_note` ni `candidates`) se migra al abrirla."""
     import sqlite3
     path = tmp_path / "old.sqlite"
     old = sqlite3.connect(path)
@@ -216,5 +216,23 @@ def test_old_database_gets_the_review_note_column(tmp_path):
     old.close()
     conn = connect(path)
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(proposals)")}
-    assert "review_note" in columns
+    assert {"review_note", "candidates"} <= columns
     conn.close()
+
+
+# --- Datos para la bandeja -------------------------------------------------------------
+
+def test_proposal_comes_with_the_issue_snapshot(repo, proposal_id, tracker, num):
+    record = repo.get_proposal(proposal_id)
+    issue = tracker.get_issue(num["N08"])
+    assert record.issue_title == issue.title and record.issue_body == issue.body
+    assert repo.list_by_status(S.PROCESSING)[0].issue_title == issue.title
+    assert record.candidates == []
+
+
+def test_save_candidates_does_not_change_the_status(repo, proposal_id):
+    candidates = [Candidate(number=12, title="Sync falla con 429", state="open", labels=["bug"])]
+    repo.save_candidates(proposal_id, candidates)
+    record = repo.get_proposal(proposal_id)
+    assert record.candidates == candidates
+    assert record.status == S.PROCESSING

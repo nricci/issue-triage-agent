@@ -10,6 +10,7 @@ La API solo traduce HTTP ↔ `TriageService`: no llama a tools ni al `IssueTrack
 | `GET  /health`                    | —                         | modo (fake/real)   |
 | `POST /issues/fetch`              | `fetch_issues`            | `FetchedIssue[]`   |
 | `POST /proposals/{id}/process`    | `process_issue`           | `ProcessResult`    |
+| `GET  /labels`                    | `repo_labels`             | `Label[]`          |
 | `GET  /proposals?status=...`      | `list_proposals`          | `ProposalRecord[]` |
 | `GET  /proposals/{id}`            | `get_proposal`            | `ProposalRecord`   |
 | `POST /proposals/{id}/approve`    | `approve`                 | `ApplyResult`      |
@@ -38,7 +39,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
-from triage_agent.domain import IssueType
+from triage_agent.domain import IssueType, Label
 from triage_agent.domain import ProposalStatus as S
 from triage_agent.memory.repository import ProposalRecord
 from triage_agent.service import (
@@ -147,6 +148,11 @@ def _register_routes(app: FastAPI) -> None:
     def fetch_issues(request: Request) -> list[FetchedIssue]:
         with _lock(request):
             return _service(request).fetch_issues()
+
+    @app.get("/labels")
+    def labels(request: Request) -> list[Label]:
+        with _lock(request):
+            return _service(request).repo_labels()
 
     @app.get("/proposals")
     def list_proposals(

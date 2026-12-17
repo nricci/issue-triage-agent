@@ -181,3 +181,17 @@ def test_apply_failure_shows_in_the_inbox_and_retry_applies(client, pending, tra
     assert retried["status"] == "applied"
     assert tracker.writes == [("add_labels", num["N08"], ["bug", "area:ui", "severity:high"])]
     assert client.post(f"/proposals/{pending}/retry").status_code == 409  # ya no está en apply_failed
+
+
+def test_proposal_detail_has_title_body_and_candidates(client, fetched, num):
+    proposal_id = fetched[num["N10"]]
+    process(client, proposal_id)
+    detail = client.get(f"/proposals/{proposal_id}").json()
+    assert detail["issue_title"] and detail["issue_body"]
+    assert num["E12"] in [c["number"] for c in detail["candidates"]]
+    assert detail["duplicate_of"] == num["E12"] and detail["close"] is True
+
+
+def test_labels_lists_the_repo_labels(client):
+    names = [label["name"] for label in client.get("/labels").json()]
+    assert "bug" in names and "area:ui" in names and len(names) == 14

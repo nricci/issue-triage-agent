@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS proposals (
     escalation_reason  TEXT,
     error              TEXT,
     review_note        TEXT,     -- nota del maintainer al editar o rechazar
+    candidates         TEXT,     -- lista JSON de Candidate que vio el agente (para la bandeja)
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL
 );
@@ -102,3 +103,5 @@ def _migrate(conn: sqlite3.Connection) -> None:
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(proposals)")}
     if "review_note" not in columns:  # etapa 4
         conn.execute("ALTER TABLE proposals ADD COLUMN review_note TEXT")
+    if "candidates" not in columns:  # etapa 5
+        conn.execute("ALTER TABLE proposals ADD COLUMN candidates TEXT")

@@ -425,3 +425,25 @@ def test_retry_only_from_apply_failed(pending, tracker, stage):
     with pytest.raises(StateConflictError):
         service.retry_apply(pid)
     assert tracker.writes == writes
+
+
+# --- Datos para la bandeja -------------------------------------------------------------
+
+def test_process_keeps_the_candidates_the_agent_saw(tracker, repo, traces, num):
+    """N10: la búsqueda trae a E12 entre los candidatos y la propuesta lo guarda para la bandeja."""
+    service, _ = make_service(tracker, repo, traces, script_for("N10", num))
+    pid = _proposal_for(service.fetch_issues(), num["N10"])
+    service.process_issue(pid)
+    record = service.get_proposal(pid)
+    numbers = [c.number for c in record.candidates]
+    assert num["E12"] in numbers and num["N10"] not in numbers
+    assert len(numbers) == len(set(numbers))
+    assert record.issue_title == tracker.get_issue(num["N10"]).title
+
+
+def test_run_without_search_has_no_candidates(tracker, repo, traces, num):
+    """N05 escala sin buscar duplicados: la lista queda vacía, no en NULL."""
+    service, _ = make_service(tracker, repo, traces, script_for("N05", num))
+    pid = _proposal_for(service.fetch_issues(), num["N05"])
+    assert service.process_issue(pid).status == S.ESCALATED
+    assert service.get_proposal(pid).candidates == []
