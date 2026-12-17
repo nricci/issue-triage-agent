@@ -19,6 +19,9 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
         env_file_encoding="utf-8",
+        # `GEMINI_API_KEY=` (vacía, como en .env.example o docker-compose) cuenta como no
+        # configurada: así USE_REAL_GEMINI=1 sin key falla al arrancar y no en la primera llamada.
+        env_ignore_empty=True,
     )
 
     app_env: Literal["development", "testing", "production"] = "development"

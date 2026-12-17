@@ -90,11 +90,45 @@ python scripts/spikes/github_api.py --comment       # comentario con marcador, i
 python scripts/spikes/github_api.py --cleanup       # borra el comentario del spike
 ```
 
-_La API y la interfaz se agregan en etapas posteriores._
+### API + UI con Docker (modo fake por defecto)
+
+```bash
+docker compose up --build
+```
+
+- UI del maintainer: <http://localhost:8501>
+- API (OpenAPI interactivo): <http://localhost:8000/docs>
+
+Sin `.env` (o con `USE_REAL_*=0`) no hay llamadas a Gemini ni a GitHub: el tracker es un
+fake con los 30 issues del seed y la base vive en memoria (al reiniciar, vuelve a estar
+como recién sembrado). Con `USE_REAL_GITHUB=1` y `USE_REAL_GEMINI=1` en `.env`, el mismo
+compose trabaja contra el sandbox con Gemini; la base persiste en `./data`.
+
+### API + UI sin Docker
+
+```bash
+uvicorn triage_agent.api.main:create_app --factory --app-dir src     # terminal 1
+API_URL=http://localhost:8000 streamlit run ui/app.py                # terminal 2
+```
 
 ## 11. Uso
 
-_Pendiente._
+1. **Issues nuevos** → *Traer issues nuevos* (abiertos, sin etiquetas y sin triage
+   previo) → *Procesar* uno o *Procesar todos*. El agente solo propone o escala: nada se
+   escribe en GitHub en este paso.
+2. **Bandeja del maintainer**:
+   - *Para revisar*: el issue (texto plano), la propuesta (tipo, etiquetas, cierre como
+     duplicado, comentario público), la confianza, la justificación y los posibles
+     duplicados que vio el agente. Acciones: *Aprobar y aplicar*, *Editar y aplicar*
+     (con nota obligatoria, que queda en la memoria del agente) o *Rechazar* (con nota,
+     sin escribir).
+   - *Escalados*: reportes de seguridad; no se publica nada.
+   - *Error al aplicar*: el error y *Reintentar* (sin duplicar el comentario).
+   - *Resueltos*: aplicados y rechazados.
+
+En modo fake el agente sigue los guiones de los 10 issues nuevos del seed (#21–#30); un
+issue sin guion lo resuelve un decider heurístico sin LLM, que escala ante señales de
+seguridad y nunca cierra.
 
 ## 12. Evaluación
 

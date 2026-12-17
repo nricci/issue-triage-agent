@@ -1,0 +1,9 @@
+# El contexto de build lleva solo lo que copia el Dockerfile; nunca secretos ni datos locales.
+.env
+.git
+.venv
+.pytest_cache
+**/__pycache__
+data
+artifacts
+evals/results

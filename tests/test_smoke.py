@@ -40,6 +40,17 @@ def test_settings_require_credentials_in_real_mode(clean_env):
         Settings(github_repo="sin-barra")
 
 
+def test_empty_env_values_count_as_missing(clean_env, monkeypatch):
+    """Como en docker-compose (`GEMINI_API_KEY: ${GEMINI_API_KEY:-}`): vacía = sin key."""
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("GITHUB_REPO", "")
+    assert Settings().gemini_api_key is None
+    assert Settings().github_repo == "owner/triage-sandbox"
+    monkeypatch.setenv("USE_REAL_GEMINI", "1")
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        Settings()
+
+
 def test_safe_dict_hides_secrets(clean_env):
     settings = Settings(gemini_api_key="clave-secreta", github_token="token-secreto")
     dumped = str(settings.safe_dict())

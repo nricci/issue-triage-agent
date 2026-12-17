@@ -5,15 +5,41 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
 
 ## Próximo paso
 
-**Etapa 5 — UI + API + Docker** (ver plan): `api/main.py` (FastAPI) sobre
-`wiring.build_app(settings)`: traer issues, procesar, bandeja (`pending_review`,
-`escalated`, `apply_failed`), aprobar, editar, rechazar y reintentar; `ui/app.py`
-(Streamlit) que habla solo con la API; decider heurístico en `fake_decider.py` para
-docker sin key; `Dockerfile` y `docker-compose.yml` en modo fake por defecto.
-Antes de empezar: `seed_sandbox.py --reset-new --apply` (#21 quedó cerrado como duplicado).
+**Etapa 6 — Evals** (ver plan): `evals/dataset/cases.jsonl` con issues ficticios y ground
+truth por recorrido, `evals/run_evals.py` con métricas (tipo, etiquetas, duplicados,
+escalado, tool selection, tokens) y resultados en `evals/results/`. Antes: Nico corre
+`docker compose up --build` desde un clon limpio (en esta sesión el daemon de Docker
+estaba apagado; el compose se validó con `docker compose config` y los comandos de la
+imagen se probaron fuera de Docker).
 
 ## Decisiones vigentes
 
+- 2026-12-17: **Bandeja (5b)**: cada `ProposalRecord` trae `issue_title` e `issue_body`
+  (JOIN con la foto de `issues`) y `candidates`: los `Candidate` que devolvió
+  `search_similar_issues` en ese run. El servicio los saca de las observaciones del run
+  (`_seen_candidates`) y los guarda en `proposals.candidates` (JSON; `_migrate` agrega la
+  columna). No se leen las trazas: en modo fake no persisten igual que la base, y así la
+  bandeja muestra exactamente lo que el agente vio. `GET /labels` (`service.repo_labels`)
+  para editar eligiendo solo etiquetas existentes.
+- 2026-12-17: **Decider heurístico (5c)**: `HeuristicDecider` + `classify()` en
+  `fake_decider.py`, sin LLM. `SeedScriptedDecider(fallback=HeuristicDecider)` en
+  `wiring.py`: los guiones siguen siendo la demo de N01–N10 y la heurística cubre un
+  issue creado a mano. Reglas de `triage-rules.md` por palabras clave; escala si hay una
+  señal inequívoca o "dato sensible + exposición" (no basta "token": N03); nunca cierra
+  ni marca duplicado (los nombra en la justificación) y no pone severidad. La
+  justificación empieza con `[Heurística sin LLM]`.
+- 2026-12-17: **UI (5d)**: `ui/app.py` (Streamlit) habla solo con la API por HTTP
+  (`API_URL`); no importa `triage_agent`. El contenido del issue y lo que el agente derivó
+  de él se muestran con `st.text` (sin Markdown). Después de cada acción se guarda un
+  mensaje en `session_state` y se hace `st.rerun()`. Tests con `streamlit.testing.v1.AppTest`
+  inyectando un `TestClient` de la API real como cliente HTTP (`tests/test_ui.py`, nuevo
+  en el árbol).
+- 2026-12-17: **Docker (5e)**: imagen única `python:3.14-slim` (usuario sin privilegios),
+  la API es el `CMD` y la UI cambia el comando. Compose pasa solo las variables
+  necesarias con default fake (`${USE_REAL_GEMINI:-0}`), monta `./data` y `./artifacts`
+  y la UI espera al healthcheck de la API. `.dockerignore` deja afuera `.env`, `.venv`,
+  `data` y `artifacts` (nuevo en el árbol). Settings con `env_ignore_empty=True`: una
+  variable vacía cuenta como no configurada.
 - 2026-12-16: **API (5a)**: `api/main.py` con `create_app(settings, database_path=,
   traces_path=)`; se levanta con `uvicorn triage_agent.api.main:create_app --factory`
   (no hay `app` a nivel de módulo: importar no lee `.env`). Procesar es
@@ -181,12 +207,22 @@ Antes de empezar: `seed_sandbox.py --reset-new --apply` (#21 quedó cerrado como
   sembradas, se puede borrar esa línea.
 - Silenciar en `pytest.ini` el `DeprecationWarning` de `google-genai` con Python 3.14
   (`filterwarnings = ignore:'_UnionGenericAlias' is deprecated:DeprecationWarning`).
+  También `StarletteDeprecationWarning` del `TestClient` (sugiere `httpx2`; aparece con
+  starlette 1.10).
+- **Probar `docker compose up --build`** desde un clon limpio (Nico; el daemon estaba
+  apagado en la sesión de la etapa 5).
 - Avisar a Gabriel del cambio de caso (su aprobación era para la propuesta anterior).
 - Definir si el repo se entrega público o privado (con el caso nuevo no hay conflicto en
   publicarlo).
 
 ## Historial
 
+- 2026-12-17: **Etapa 5 cerrada.** API FastAPI (5a), título y candidatos en la bandeja
+  (5b), decider heurístico (5c), UI Streamlit (5d) y Docker (5e). Recorrido probado en la
+  UI real (uvicorn + streamlit locales, modo fake): traer → procesar todos (9 en revisión,
+  1 escalado) → aprobar #21 (etiquetas, comentario y cierre). 303 tests sin red, incluidos
+  los de la API (`TestClient`) y la UI (`AppTest`). Falta que Nico pruebe
+  `docker compose up --build`.
 - 2026-12-16: **Etapa 4 cerrada.** Recorridos alternativos (4a), `edit` y `reject` con
   la corrección en el historial (4b), marcador verificado + `retry_apply` (4c),
   `GitHubIssueTracker` (4d), `wiring.build_app` y demo para #21–#30 (4e) y

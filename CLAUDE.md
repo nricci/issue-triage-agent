@@ -78,8 +78,9 @@ issue-triage-agent/
 ├── .gitignore
 ├── requirements.txt           # dependencias
 ├── pytest.ini                 # pythonpath = src, testpaths = tests
-├── Dockerfile                 # imagen única para api y ui (etapa 5)
-├── docker-compose.yml         # servicios api + ui, modo fake por defecto (etapa 5)
+├── Dockerfile                 # imagen única para api y ui
+├── .dockerignore              # el build no lleva .env, .venv, data ni artifacts
+├── docker-compose.yml         # servicios api + ui, modo fake por defecto
 ├── docs/
 │   ├── diseno.md              # diseño: problema, casos, arquitectura, tools, idempotencia
 │   ├── progreso.md            # estado entre sesiones: próximo paso, decisiones, historial
@@ -117,7 +118,7 @@ issue-triage-agent/
 │       ├── agent/
 │       │   ├── prompt.py      # prompt de sistema + carga de la skill (etapa 3)
 │       │   ├── decide.py      # decide_next con Gemini function calling (etapa 3)
-│       │   └── fake_decider.py # ScriptedDecider (tests, demo) y heurístico (etapa 5)
+│       │   └── fake_decider.py # ScriptedDecider (tests, demo), guiones del seed y heurístico
 │       ├── memory/
 │       │   ├── history.py     # TriageHistory (Protocol) + InMemoryTriageHistory
 │       │   ├── db.py          # conexión SQLite y esquema (etapa 3)
@@ -128,9 +129,9 @@ issue-triage-agent/
 │       ├── wiring.py          # build_app(settings): único lugar que lee USE_REAL_* y
 │       │                      # arma tracker, base, decider y servicio (demo y API)
 │       └── api/
-│           └── main.py        # FastAPI (etapa 5)
+│           └── main.py        # FastAPI: create_app(settings) sobre wiring.build_app
 ├── ui/
-│   └── app.py                 # Streamlit: issues nuevos + bandeja del maintainer (etapa 5)
+│   └── app.py                 # Streamlit: issues nuevos + bandeja; solo habla con la API
 ├── scripts/
 │   ├── seed_sandbox.py        # siembra el sandbox; --reset-new lo deja listo para otra demo
 │   ├── demo_hito.py           # demo de consola: un issue del seed hasta applied
@@ -151,7 +152,8 @@ issue-triage-agent/
 │   ├── test_service.py        # HITL, edit/reject, retry_apply, "nunca sin aprobación"
 │   ├── test_wiring.py         # armado según settings: fake por defecto
 │   ├── test_seed_sandbox.py   # --reset-new del seed (MockTransport, sin red)
-│   └── test_api.py
+│   ├── test_api.py            # endpoints con TestClient y mapeo de errores
+│   └── test_ui.py             # UI con streamlit AppTest contra la API real (fake)
 ├── evals/
 │   ├── dataset/
 │   │   └── cases.jsonl        # issues ficticios + ground truth (etapa 6)
@@ -180,6 +182,9 @@ python scripts/seed_sandbox.py --reset-new [--apply]       # N01–N10 como reci
 python scripts/demo_hito.py [--issue N] [--yes]            # #21–#30 hasta applied (fake; default #28)
 USE_REAL_GEMINI=1 python scripts/demo_hito.py              # mismo flujo, decide Gemini (lo corre Nico)
 USE_REAL_GITHUB=1 python scripts/demo_hito.py --issue 28   # escribe en el sandbox (lo corre Nico)
+uvicorn triage_agent.api.main:create_app --factory --app-dir src   # API en :8000 (/docs)
+API_URL=http://localhost:8000 streamlit run ui/app.py      # UI en :8501
+docker compose up --build                                  # api + ui en modo fake (lo corre Nico)
 python scripts/spikes/gemini_function_calling.py           # spike Gemini (usa la key real)
 python scripts/spikes/github_api.py [--comment|--cleanup]  # spike GitHub
 ```

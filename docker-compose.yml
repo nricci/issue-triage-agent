@@ -1,0 +1,46 @@
+# API + UI en modo fake por defecto: sin .env (o con USE_REAL_*=0) no hay llamadas a
+# Gemini ni a GitHub. Compose lee el .env de esta carpeta solo para completar las
+# variables de abajo, así que USE_REAL_GITHUB=1 en .env apunta al sandbox real.
+#
+#   docker compose up --build      → UI en http://localhost:8501, API en http://localhost:8000/docs
+
+x-image: &image
+  build: .
+  image: issue-triage-agent
+
+services:
+  api:
+    <<: *image
+    environment:
+      USE_REAL_GEMINI: ${USE_REAL_GEMINI:-0}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      USE_REAL_GITHUB: ${USE_REAL_GITHUB:-0}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPO: ${GITHUB_REPO:-owner/triage-sandbox}
+      # En modo fake la base vive en memoria (wiring.default_database_path); con GitHub
+      # real persiste en el volumen.
+      DATABASE_PATH: /app/data/triage.sqlite
+      TRACES_PATH: /app/artifacts/traces.jsonl
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ui:
+    <<: *image
+    command: ["streamlit", "run", "ui/app.py", "--server.address", "0.0.0.0", "--server.port", "8501",
+              "--server.headless", "true", "--browser.gatherUsageStats", "false"]
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
