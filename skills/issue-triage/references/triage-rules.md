@@ -1,6 +1,4 @@
-# Reglas de triage (borrador)
-
-Los nombres de etiqueta deben coincidir con los del repo sandbox; se ajustan al sembrarlo.
+# Reglas de triage
 
 ## Tipo
 
@@ -24,8 +22,8 @@ Si faltan dos o más → `needs-info` con la plantilla correspondiente.
 
 | Etiqueta | Criterio |
 |---|---|
-| `severity:critical` | Pérdida de datos, caída total o sin workaround para todos los usuarios |
-| `severity:high` | Funcionalidad principal rota, con workaround difícil |
+| `severity:critical` | Pérdida de datos ya guardados (borrados o corrompidos sin forma de recuperarlos), caída total o sin workaround para todos los usuarios |
+| `severity:high` | Funcionalidad principal rota, con workaround difícil; incluye perder lo escrito desde el último guardado en un caso puntual |
 | `severity:medium` | Funcionalidad secundaria rota o workaround simple |
 | `severity:low` | Cosmético, typos, mensajes poco claros |
 
@@ -42,6 +40,7 @@ Si faltan dos o más → `needs-info` con la plantilla correspondiente.
 ## Duplicados
 
 - Duplicado = mismo síntoma + mismo componente + misma causa probable.
+- Un duplicado claro se propone con la etiqueta `duplicate`, `duplicate_of` y cierre.
 - Ante la duda, no cerrar: mencionar el candidato en el comentario y dejar abierto.
 
 ## Umbrales de confianza

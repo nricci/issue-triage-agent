@@ -18,7 +18,7 @@ def prompt():
 
 
 def test_prompt_includes_skill_body_and_references(prompt):
-    assert prompt.skill_name == SKILL_NAME and prompt.skill_version == "0.1.0"
+    assert prompt.skill_name == SKILL_NAME and prompt.skill_version == "0.2.0"
     assert prompt.resources == ["references/triage-rules.md", "references/comment-templates.md"]
     assert "## Workflow" in prompt.text                     # SKILL.md
     assert "## Datos mínimos de un bug" in prompt.text      # triage-rules.md
