@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 
 from triage_agent.domain import Candidate, Issue, IssueComment, Label
 from triage_agent.integrations.base import CloseReason, IssueNotFoundError, TrackerError
@@ -51,9 +52,19 @@ class FakeIssueTracker:
         self._failures: dict[str, list[Exception]] = {}
 
     @classmethod
-    def from_seed(cls) -> FakeIssueTracker:
-        """Tracker con los 30 issues y las 14 etiquetas del sandbox, con sus mismos números."""
+    def from_seed(cls, *, include_new: bool = True, extra: Sequence[Issue] = ()) -> FakeIssueTracker:
+        """Tracker con los 30 issues y las 14 etiquetas del sandbox, con sus mismos números.
+
+        Para las evals: `include_new=False` deja solo los existentes (E01–E20, #1–#20) y
+        `extra` suma issues propios (los casos del dataset, #101 en adelante). Un número de
+        `extra` que choque con el seed es un error.
+        """
         numbers = seed_numbers()
+        seed = EXISTING + (NEW if include_new else [])
+        taken = {numbers[data["key"]] for data in seed}
+        clashes = sorted(taken & {issue.number for issue in extra})
+        if clashes:
+            raise ValueError(f"Números de issue ya usados por el seed: {clashes}")
         issues = [
             Issue(
                 number=numbers[data["key"]],
@@ -63,8 +74,9 @@ class FakeIssueTracker:
                 state=data.get("state", "open"),
                 labels=list(data.get("labels", [])),
             )
-            for data in EXISTING + NEW
+            for data in seed
         ]
+        issues += [issue.model_copy(deep=True) for issue in extra]
         labels = [Label(name=name, description=desc) for name, (_color, desc) in LABELS.items()]
         return cls(issues, labels)
 
