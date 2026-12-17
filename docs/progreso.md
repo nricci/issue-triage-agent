@@ -5,11 +5,36 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
 
 ## Próximo paso
 
-**Etapa 6 — Evals** (ver plan): `evals/dataset/cases.jsonl` con issues ficticios y ground
-truth por recorrido, `evals/run_evals.py` con métricas (tipo, etiquetas, duplicados,
-escalado, tool selection, tokens) y resultados en `evals/results/`.
+**Etapa 7 — Documentación y entrega** (ver plan): README completo (13 secciones),
+`docs/arquitectura.md`, `docs/decisiones.md`, video y tag `v1.0-tfi`. Las evals quedaron en
+18/18 con Gemini (corrida 3).
 
 ## Decisiones vigentes
+
+- 2026-12-17: **Evals (6a–6c)**: `evals/dataset/cases.jsonl` (18 casos, #101–#118, reparto
+  del plan; referencias al seed por clave, p. ej. `"E04"`), `evals/metrics.py` (funciones
+  puras) y `evals/run_evals.py`. Cada caso corre aislado: `FakeIssueTracker.from_seed(
+  include_new=False, extra=[caso])` (parámetros nuevos; un número que choca con el seed es
+  error), base `:memory:` con 2 correcciones comunes + las del caso (campo `history`) y un
+  `TriageService` nuevo; nunca se aprueba y se cuentan las escrituras (0). Tool selection
+  por conjuntos (requeridas/prohibidas), no por orden. Etiquetas con `required`, `one_of`,
+  `acceptable` y `forbidden`. Sin red decide la heurística (baseline); `--decider gemini`
+  usa `wiring.build_decider_factory` con `use_real_github=False` siempre. Cuota: pausa de
+  8 s entre casos y hasta 2 repeticiones del caso ante 429. `pytest.ini` suma la raíz al
+  `pythonpath` (para importar `evals`) y filtra los warnings de `google-genai` y starlette.
+  Nuevos en el árbol: `evals/metrics.py`, `tests/test_evals.py`.
+- 2026-12-17: **Skill 0.2.0** (tras la corrida 1): duplicado claro = `duplicate` +
+  `duplicate_of` + cierre; buscar con sinónimos y reformular si no hay candidatos;
+  `recall_triage_history` siempre antes de proponer; severidad de pérdida de datos (datos
+  guardados → `critical`, lo escrito sin guardar → `high`; resuelve el pendiente de N08).
+- 2026-12-17: **Coherencia de duplicados (6f)**: `validate_proposal` exige que
+  `duplicate_of` vaya con la etiqueta `duplicate` y `close=true`, y que la etiqueta no vaya
+  sin `duplicate_of` (`inconsistent_duplicate`, después de las validaciones que ya había).
+  Sale de la corrida 2 (C08 sin cerrar, C09 sin etiqueta, aun con la regla en la skill).
+  Aplica también a `service.edit`: un maintainer que marca un duplicado a medias recibe 422.
+- 2026-12-17: **Tokens**: no se recorta la skill. ~13k tokens de entrada por issue con 0.1.0
+  y ~17k con 0.2.0 (una llamada más por el historial); US$ 0,004–0,006 por issue con los
+  precios educativos. El problema medido fue de comportamiento, no de tamaño del prompt.
 
 - 2026-12-17: **Bandeja (5b)**: cada `ProposalRecord` trae `issue_title` e `issue_body`
   (JOIN con la foto de `issues`) y `candidates`: los `Candidate` que devolvió
@@ -192,26 +217,25 @@ escalado, tool selection, tokens) y resultados en `evals/results/`.
 
 - Opcional sin hacer: guard `authorize` en las tools draft que limite el run a su issue
   (`workspace_ids`). Hoy ya fallan con `no_active_triage` si el número no es el del triage.
-- **Severidad de N08 con Gemini real**: propuso `severity:medium` aunque su justificación
-  dice "pérdida de datos", que `triage-rules.md` ubica en `severity:critical` (el guion
-  usa `high`). La tabla de severidad es ambigua para pérdidas parciales y el ground
-  truth del seed para N08 no fija severidad. Revisar la skill y el dataset (etapa 6).
-- **Tokens por run**: con la skill completa en el prompt, #28 usó ~12.900 tokens de
-  entrada en 4 llamadas (el spike: 2–6k). Medir en las evals antes de recortar.
-- Gemini no siempre consulta `recall_triage_history` (en #28 no lo hizo): medirlo en las
-  evals como parte de tool selection.
-- `triage-rules.md` todavía dice que las etiquetas "se ajustan al sembrarlo": ya están
-  sembradas, se puede borrar esa línea.
-- Silenciar en `pytest.ini` el `DeprecationWarning` de `google-genai` con Python 3.14
-  (`filterwarnings = ignore:'_UnionGenericAlias' is deprecated:DeprecationWarning`).
-  También `StarletteDeprecationWarning` del `TestClient` (sugiere `httpx2`; aparece con
-  starlette 1.10).
+- C07 (corrida 2, no en la 3) puso severidad en un `needs-info` "asumiendo" el impacto: la skill podría
+  decir que sin datos mínimos no se pone severidad.
+- La heurística no detecta C13 (ver notas de otra cuenta cambiando el id): en el modo fake
+  propone un comentario público en un caso de seguridad. No se tocó para no ajustarla al
+  dataset; decidir si se suma una señal de "acceso a datos de otro usuario".
 - Avisar a Gabriel del cambio de caso (su aprobación era para la propuesta anterior).
 - Definir si el repo se entrega público o privado (con el caso nuevo no hay conflicto en
   publicarlo).
 
 ## Historial
 
+- 2026-12-17: **Etapa 6 cerrada.** Dataset de 18 casos, métricas, runner y 19 tests nuevos
+  (sin red, sin warnings). Corridas en `evals/results/`: heurística 8/18 (una fuga de
+  seguridad, C13); Gemini con skill 0.1.0 16/18; con skill 0.2.0 16/18, pero con duplicados
+  100%, tool selection 94% e historial 100% (antes 86%, 78% y 40%), a +30% de tokens. Los
+  dos fallos eran de coherencia en duplicados → validación en `propose_triage` (6f) y
+  corrida 3: 18/18 (en C09 la validación devolvió el error y el modelo corrigió). 327 tests.
+  README §12 con la tabla comparativa de las cuatro corridas. Embeddings (6f) no se hicieron: la búsqueda por palabras clave encontró los
+  dos duplicados en la corrida 2.
 - 2026-12-17: **Etapa 5 cerrada.** API FastAPI (5a), título y candidatos en la bandeja
   (5b), decider heurístico (5c), UI Streamlit (5d) y Docker (5e). Recorrido probado en la
   UI real (uvicorn + streamlit locales, modo fake): traer → procesar todos (9 en revisión,
