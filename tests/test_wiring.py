@@ -8,7 +8,7 @@ from triage_agent.domain import ProposalStatus as S
 from triage_agent.integrations.fake import FakeIssueTracker
 from triage_agent.integrations.github import GitHubIssueTracker
 from triage_agent.settings import Settings
-from triage_agent.wiring import build_app, build_decider_factory, build_tracker
+from triage_agent.wiring import build_app, build_decider_factory, build_tracker, default_database_path
 
 
 @pytest.fixture
@@ -49,6 +49,14 @@ def test_app_runs_every_seed_path_in_fake_mode(app, num):
     assert statuses[num["N05"]] == S.ESCALATED
     assert all(s == S.PENDING_REVIEW for n, s in statuses.items() if n != num["N05"])
     assert app.tracker.writes == []
+
+
+def test_fake_tracker_gets_an_in_memory_database():
+    """El fake arranca del seed en cada proceso: la base no puede sobrevivirlo."""
+    settings = Settings(database_path="data/x.sqlite")
+    assert default_database_path(settings) == ":memory:"
+    real = Settings(use_real_github=True, github_token="tok", database_path="data/x.sqlite")
+    assert str(default_database_path(real)) == "data/x.sqlite"
 
 
 def test_app_uses_the_given_paths(app, tmp_path):

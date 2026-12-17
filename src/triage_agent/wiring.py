@@ -65,6 +65,16 @@ def build_decider_factory(settings: Settings) -> DeciderFactory:
     return lambda prompt, declarations: SeedScriptedDecider()
 
 
+def default_database_path(settings: Settings) -> str | Path:
+    """La base vive lo mismo que el tracker.
+
+    El `FakeIssueTracker` arranca del seed en cada proceso: con una base persistente, un
+    reinicio dejaría triages de issues que el fake ya "olvidó" (y no los volvería a traer).
+    Por eso en modo fake la base es en memoria; con GitHub real, `DATABASE_PATH`.
+    """
+    return settings.database_path if settings.use_real_github else ":memory:"
+
+
 def describe(settings: Settings) -> str:
     agent = f"Gemini real ({settings.gemini_model})" if settings.use_real_gemini else "fake (guiones del seed)"
     github = f"real ({settings.github_repo})" if settings.use_real_github else "fake (seed en memoria)"
@@ -79,7 +89,7 @@ def build_app(
 ) -> TriageApp:
     """Arma tracker, base, trazas, decider y servicio. Las rutas pisan las de `settings`."""
     tracker = build_tracker(settings)
-    repo = TriageRepository(connect(database_path or settings.database_path))
+    repo = TriageRepository(connect(database_path or default_database_path(settings)))
     traces = JsonlTraceStore(Path(traces_path or settings.traces_path))
     service = TriageService(tracker, repo, build_decider_factory(settings),
                             settings=settings, traces=traces)

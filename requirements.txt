@@ -8,3 +8,6 @@ google-genai>=1.0,<2.0
 PyYAML>=6.0,<7.0
 # Cliente HTTP para la API REST de GitHub (seed del sandbox, spike y etapa 4).
 httpx>=0.27,<1.0
+# API (etapa 5). TestClient de FastAPI usa httpx, ya declarado arriba.
+fastapi>=0.115,<1.0
+uvicorn>=0.30,<1.0

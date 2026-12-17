@@ -14,6 +14,17 @@ Antes de empezar: `seed_sandbox.py --reset-new --apply` (#21 quedó cerrado como
 
 ## Decisiones vigentes
 
+- 2026-12-16: **API (5a)**: `api/main.py` con `create_app(settings, database_path=,
+  traces_path=)`; se levanta con `uvicorn triage_agent.api.main:create_app --factory`
+  (no hay `app` a nivel de módulo: importar no lee `.env`). Procesar es
+  `POST /proposals/{id}/process` en vez de `/issues/{n}/triage`: el servicio trabaja por
+  id de propuesta y `fetch` ya lo devuelve. Errores: inexistente → 404,
+  `StateConflictError` → 409, `InvalidProposalError` (con `error_type` y `metadata`) y
+  `ValueError` → 422. `process` es sincrónico (espera al agente). Endpoints `def` +
+  un `Lock` que serializa las llamadas al servicio (una conexión SQLite compartida).
+- 2026-12-16: **Base en memoria con el tracker fake**: `wiring.default_database_path`
+  devuelve `:memory:` si `USE_REAL_GITHUB=0` y `DATABASE_PATH` si es real. Base y fake
+  viven y mueren juntos (resuelve el pendiente "base persistente + fake tracker").
 - 2026-12-16: **Recorridos alternativos con guiones**: `script_for(key, num)` en
   `fake_decider.py` tiene el guion esperado de N01–N10 y `tests/test_agent_paths.py` un
   test por recorrido (duplicado ×2, needs-info, falso amigo, pregunta, seguridad, prompt
@@ -156,9 +167,6 @@ Antes de empezar: `seed_sandbox.py --reset-new --apply` (#21 quedó cerrado como
 
 ## Pendientes abiertos
 
-- **Base persistente + fake tracker** (etapa 5): el fake se reinicia en cada proceso y la
-  base no; con `DATABASE_PATH` persistente, la API en modo fake vería triages de issues
-  que el fake ya "olvidó". Definir si en modo fake la base es temporal o se resetea.
 - Opcional sin hacer: guard `authorize` en las tools draft que limite el run a su issue
   (`workspace_ids`). Hoy ya fallan con `no_active_triage` si el número no es el del triage.
 - **Severidad de N08 con Gemini real**: propuso `severity:medium` aunque su justificación
