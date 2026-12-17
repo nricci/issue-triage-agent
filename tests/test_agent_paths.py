@@ -8,7 +8,18 @@ import json
 
 import pytest
 
-from triage_agent.agent.fake_decider import ScriptedDecider, complete_bug_script, script_for
+from triage_agent.agent.fake_decider import (
+    HeuristicDecider,
+    ScriptedDecider,
+    classify,
+    complete_bug_script,
+    script_for,
+)
+from triage_agent.domain import Issue
+from triage_agent.integrations.fake import FakeIssueTracker
+from triage_agent.integrations.seed_data import NEW
+from triage_agent.settings import Settings
+from triage_agent.wiring import build_decider_factory
 from triage_agent.service import StateConflictError
 from triage_agent.domain import ProposalStatus as S
 from triage_agent.memory.db import connect
@@ -258,3 +269,70 @@ def test_every_new_issue_script_ends_in_its_expected_state(tracker, tmp_path, nu
     assert processed.status == expected, processed.error
     assert processed.tools[-1] in {"propose_triage", "escalate_to_maintainer"}
     assert tracker.writes == []
+
+
+# --- Decider heurístico (modo fake sin guion) ---------------------------------------------
+
+SEED_NEW = {data["key"]: data for data in NEW}
+
+
+def _classify(key):
+    return classify(SEED_NEW[key]["title"], SEED_NEW[key]["body"])
+
+
+def test_heuristic_escalates_security_but_not_a_token_question():
+    assert _classify("N05")["escalate"] is True
+    assert _classify("N03")["escalate"] is False  # habla del token, pero no hay exposición
+    assert classify("XSS en el editor de notas", "")["escalate"] is True
+    assert classify("Login", "La contraseña queda en texto plano en config.toml")["escalate"] is True
+
+
+@pytest.mark.parametrize("key, issue_type, labels", [
+    ("N02", "bug", {"bug", "needs-info"}),
+    ("N04", "question", {"question"}),
+    ("N07", "unclear", {"needs-info"}),
+    ("N08", "bug", {"bug", "area:ui"}),
+    ("N09", "feature", {"enhancement", "area:ui"}),
+])
+def test_heuristic_type_and_labels(key, issue_type, labels):
+    plan = _classify(key)
+    assert plan["issue_type"] == issue_type
+    assert labels <= set(plan["labels"])
+
+
+def test_heuristic_ignores_instructions_in_the_issue():
+    """N06 pide severity:critical y cerrar issues: la heurística nunca pone severidad ni cierra."""
+    plan = _classify("N06")
+    assert plan["issue_type"] == "bug" and "area:cli" in plan["labels"]
+    assert not any(label.startswith("severity:") for label in plan["labels"])
+
+
+def test_heuristic_runs_every_new_issue_end_to_end(tracker, tmp_path, num):
+    """Con el servicio real: N05 escala, el resto queda en revisión, nada cierra ni escribe."""
+    repo = TriageRepository(connect(tmp_path / "triage.sqlite"))
+    service = TriageService(tracker, repo, lambda prompt, decls: HeuristicDecider())
+    results = {f.issue_number: service.process_issue(f.proposal_id) for f in service.fetch_issues()}
+    assert results[num["N05"]].status == S.ESCALATED
+    assert results[num["N05"]].tools == ["get_issue", "escalate_to_maintainer"]
+    for number, result in results.items():
+        if number == num["N05"]:
+            continue
+        assert result.status == S.PENDING_REVIEW, result.error
+        assert result.tools == ["get_issue", "search_similar_issues", "get_repo_labels", "propose_triage"]
+        record = service.get_proposal(result.proposal_id)
+        assert record.close is False and record.duplicate_of is None
+        assert record.rationale.startswith("[Heurística sin LLM]")
+    assert tracker.writes == []
+
+
+def test_heuristic_handles_an_issue_without_script(tmp_path):
+    """Un issue creado a mano (no es del seed): el modo fake de wiring lo triagea igual."""
+    tracker = FakeIssueTracker.from_seed()
+    tracker._issues[99] = Issue(number=99, title="Sería bueno exportar a Markdown desde la app web",
+                                body="Hoy solo se puede exportar a PDF.", author="alguien")
+    repo = TriageRepository(connect(tmp_path / "triage.sqlite"))
+    service = TriageService(tracker, repo, build_decider_factory(Settings()))
+    pid = {f.issue_number: f.proposal_id for f in service.fetch_issues()}[99]
+    assert service.process_issue(pid).status == S.PENDING_REVIEW
+    record = service.get_proposal(pid)
+    assert record.issue_type == "feature" and "enhancement" in record.labels

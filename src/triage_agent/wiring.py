@@ -7,7 +7,7 @@ fake por defecto). La demo de consola y la API (etapa 5) piden un `TriageApp` a
 | Variable              | 0 (por defecto)                         | 1                               |
 |-----------------------|-----------------------------------------|---------------------------------|
 | `USE_REAL_GITHUB`     | `FakeIssueTracker` con los datos del seed | `GitHubIssueTracker` (sandbox) |
-| `USE_REAL_GEMINI`     | `SeedScriptedDecider` (guiones N01–N10)  | `GeminiDecider`                 |
+| `USE_REAL_GEMINI`     | guiones N01–N10, si no `HeuristicDecider` | `GeminiDecider`                |
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from triage_agent.agent.decide import build_gemini_decider
-from triage_agent.agent.fake_decider import SeedScriptedDecider
+from triage_agent.agent.fake_decider import HeuristicDecider, SeedScriptedDecider
 from triage_agent.integrations.base import IssueTracker
 from triage_agent.integrations.fake import FakeIssueTracker
 from triage_agent.integrations.github import GitHubIssueTracker
@@ -62,7 +62,7 @@ def build_decider_factory(settings: Settings) -> DeciderFactory:
             return build_gemini_decider(api_key, model, prompt, declarations)
 
         return gemini
-    return lambda prompt, declarations: SeedScriptedDecider()
+    return lambda prompt, declarations: SeedScriptedDecider(fallback=HeuristicDecider)
 
 
 def default_database_path(settings: Settings) -> str | Path:
@@ -76,7 +76,7 @@ def default_database_path(settings: Settings) -> str | Path:
 
 
 def describe(settings: Settings) -> str:
-    agent = f"Gemini real ({settings.gemini_model})" if settings.use_real_gemini else "fake (guiones del seed)"
+    agent = f"Gemini real ({settings.gemini_model})" if settings.use_real_gemini else "fake (guiones del seed + heurística)"
     github = f"real ({settings.github_repo})" if settings.use_real_github else "fake (seed en memoria)"
     return f"Agente: {agent} · GitHub: {github}"
 

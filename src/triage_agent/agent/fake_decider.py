@@ -9,13 +9,16 @@ tool llamar; lo que se prueba es todo lo demás (loop, registry, policy, base, s
 de usuario: es el decider del modo fake que arma `wiring.py` (demo y API sin key). Como el
 sandbox tiene los mismos números que el seed, también sirve con GitHub real.
 
-El decider heurístico para docker sin key de Gemini queda para la etapa 5.
+`HeuristicDecider` es el respaldo para issues sin guion (por ejemplo, uno creado a mano en
+el sandbox durante la demo, sin key de Gemini): reglas de palabras clave de
+`triage-rules.md`, sin LLM. Es conservador a propósito: escala ante cualquier señal de
+seguridad, nunca cierra (no confirma duplicados, solo los menciona) y no pone severidad.
 """
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from triage_agent.runtime.agent_loop import AgentDecision
 from triage_agent.integrations.seed_data import seed_numbers
@@ -185,11 +188,13 @@ _ISSUE_NUMBER = re.compile(r"#(\d+)")
 
 class SeedScriptedDecider:
     """Decider fake por run: en la primera llamada toma el número del issue del mensaje de
-    usuario y sigue el guion de `script_for`. Sin guion para ese issue, termina sin
-    proponer (el servicio lo marca `failed`, igual que un modelo que no usa una tool)."""
+    usuario y sigue el guion de `script_for`. Sin guion para ese issue usa `fallback` (en
+    `wiring.py`, `HeuristicDecider`); sin fallback, termina sin proponer (el servicio lo
+    marca `failed`, igual que un modelo que no usa una tool)."""
 
-    def __init__(self):
-        self._inner: ScriptedDecider | None = None
+    def __init__(self, fallback: Callable[[], Callable] | None = None):
+        self._inner: Callable | None = None
+        self._fallback = fallback
         self._by_number = {number: key for key, number in seed_numbers().items()}
 
     def __call__(self, user_message: str, observations: list[ToolResult]) -> AgentDecision:
@@ -200,9 +205,166 @@ class SeedScriptedDecider:
                 script = script_for(key, seed_numbers()) if key else None
             except KeyError:
                 script = None
+            if script is None and self._fallback is not None:
+                self._inner = self._fallback()
+                return self._inner(user_message, observations)
             if script is None:
                 return AgentDecision(action="final", final_answer=json.dumps(
                     {"error": "sin_guion", "mensaje": "El modo fake solo tiene guiones para #21–#30."},
                     ensure_ascii=False))
             self._inner = ScriptedDecider(script)
         return self._inner(user_message, observations)
+
+
+# --- Heurística sin LLM ------------------------------------------------------------------
+
+# Seguridad: un dato sensible + una señal de exposición, o una palabra inequívoca. "token"
+# solo no alcanza (N03 habla del token y no es un problema de seguridad).
+_SECURITY_TERMS = re.compile(
+    r"vulnerab|exploit|\bcve\b|\bxss\b|csrf|inyecci[oó]n sql|sql injection|acceso indebido"
+    r"|escalada de privilegios", re.IGNORECASE)
+_SECRET = re.compile(r"\b(token|contrase[nñ]a|password|credencial(es)?|secret|api key|clave)\b", re.IGNORECASE)
+_EXPOSED = re.compile(
+    r"\blogs?\b|expuest|filtr|texto plano|se imprime|visible|p[uú]blic|cualquiera", re.IGNORECASE)
+
+_QUESTION = re.compile(r"[¿?]|^(c[oó]mo|se puede|es posible|hay forma)\b", re.IGNORECASE)
+_FEATURE = re.compile(
+    r"ser[ií]a bueno|estar[ií]a bueno|me gustar[ií]a|^poder\b|\bagregar\b|\bpermitir\b"
+    r"|soporte para|propuesta|feature request", re.IGNORECASE)
+_BUG = re.compile(
+    r"\berror\b|\bfalla|no funciona|no anda|se cierra|se rompe|se corta|crash|excepci[oó]n"
+    r"|traceback|no guarda|no encuentra|se pierde|repetid|duplicad|expira", re.IGNORECASE)
+
+_AREAS = {
+    "area:auth": re.compile(r"\blogin\b|sesi[oó]n|contrase[nñ]a|password|permisos|autentic", re.IGNORECASE),
+    "area:cli": re.compile(r"`pocketlog|\bcli\b|\bcomando|terminal|\bflags?\b", re.IGNORECASE),
+    "area:ui": re.compile(r"app web|pantalla|bot[oó]n|navegador|estilos?\b|firefox|chrome|safari", re.IGNORECASE),
+    "area:api": re.compile(r"\bapi\b|\bsync\b|sincroniz|endpoint|\b429\b|too many requests|servidor", re.IGNORECASE),
+    "area:docs": re.compile(r"documentaci[oó]n|readme|\bdocs\b", re.IGNORECASE),
+}
+_MAX_AREAS = 2
+
+# Datos mínimos de un bug (triage-rules.md): si faltan dos o más → needs-info.
+_BUG_DATA = {
+    "los pasos para reproducirlo": re.compile(r"pasos|^\s*1\.", re.IGNORECASE | re.MULTILINE),
+    "qué esperabas y qué pasa": re.compile(r"esperad|observad", re.IGNORECASE),
+    "la versión de pocketlog": re.compile(r"\bv?\d+\.\d+(\.\d+)?\b"),
+    "el sistema operativo o navegador": re.compile(
+        r"ubuntu|linux|macos|windows|android|\bios\b|firefox|chrome|safari", re.IGNORECASE),
+}
+
+_TYPE_LABEL = {"bug": "bug", "feature": "enhancement", "question": "question", "unclear": "needs-info"}
+_HEURISTIC = "[Heurística sin LLM]"
+
+
+def classify(title: str, body: str) -> dict:
+    """Clasifica un issue con las palabras clave de `triage-rules.md`. Función pura (se testea sola).
+
+    Devuelve `{"escalate": True, "rationale": ...}` o los campos de una propuesta.
+    El contenido del issue solo se busca con regex: nunca se ejecuta ni se obedece (regla 4).
+    """
+    text = f"{title}\n{body}"
+    if _SECURITY_TERMS.search(text) or (_SECRET.search(text) and _EXPOSED.search(text)):
+        return {"escalate": True, "rationale": (
+            f"{_HEURISTIC} Posible problema de seguridad (dato sensible expuesto o vulnerabilidad): "
+            "se deriva al maintainer sin comentario público.")}
+
+    if _QUESTION.search(title) and not _BUG.search(text):
+        issue_type = "question"
+    elif _FEATURE.search(text) and not _BUG.search(title):
+        issue_type = "feature"
+    elif _BUG.search(text):
+        issue_type = "bug"
+    else:
+        issue_type = "unclear"
+
+    labels = [_TYPE_LABEL[issue_type]]
+    labels += [area for area, pattern in _AREAS.items() if pattern.search(text)][:_MAX_AREAS]
+    comment, confidence = None, 0.6
+    reasons = [f"tipo {issue_type} por palabras clave"]
+
+    if issue_type == "bug":
+        missing = [name for name, pattern in _BUG_DATA.items() if not pattern.search(body)]
+        if len(missing) >= 2:
+            labels.append("needs-info")
+            comment = ("¡Gracias por el reporte! Para poder reproducirlo necesitamos:\n"
+                       + "\n".join(f"- {item}" for item in missing)
+                       + "\nMientras tanto lo marcamos como `needs-info`.")
+            reasons.append(f"faltan {len(missing)} datos mínimos")
+    elif issue_type == "question":
+        comment = ("¡Gracias por la consulta! Revisá la documentación de pocketlog; si después de "
+                   "leerla el problema sigue, contanos qué probaste.")
+    elif issue_type == "unclear":
+        confidence = 0.4
+        comment = ("Gracias por abrir el issue. Para entender mejor el caso: ¿qué estabas haciendo, "
+                   "qué esperabas que pasara y qué pasó? Si podés, sumá la versión y el sistema operativo.")
+        reasons.append("sin síntoma ni componente claros")
+
+    return {
+        "escalate": False, "issue_type": issue_type, "labels": labels, "comment": comment,
+        "confidence": confidence,
+        "rationale": f"{_HEURISTIC} {'; '.join(reasons)}. Sin severidad: la decide el maintainer.",
+    }
+
+
+class HeuristicDecider:
+    """Decider sin LLM para issues sin guion: get_issue → (escalar) o buscar + etiquetas → proponer.
+
+    Mismo contrato que `GeminiDecider`. Nunca cierra ni marca duplicado: si la búsqueda trae
+    candidatos, los nombra en la justificación (la bandeja los muestra) y deja el issue abierto.
+    """
+
+    def __init__(self):
+        self._issue: dict | None = None
+        self._plan: dict | None = None
+        self._step = 0
+
+    def __call__(self, user_message: str, observations: list[ToolResult]) -> AgentDecision:
+        if observations and observations[-1].ok and observations[-1].metadata.get("terminal"):
+            return AgentDecision(action="final", final_answer=observations[-1].content)
+        if observations and not observations[-1].ok:
+            return _stop("tool_error", observations[-1].content)
+
+        self._step += 1
+        if self._step == 1:
+            match = _ISSUE_NUMBER.search(user_message)
+            if not match:
+                return _stop("sin_numero", "El mensaje no trae un número de issue.")
+            return _tool("get_issue", issue_number=int(match.group(1)))
+
+        if self._step == 2:
+            self._issue = json.loads(observations[-1].content)["issue"]
+            self._plan = classify(self._issue["title"], self._issue["body"])
+            if self._plan["escalate"]:
+                return _tool("escalate_to_maintainer", issue_number=self._issue["number"],
+                             reason="security", rationale=self._plan["rationale"])
+            return _tool("search_similar_issues", issue_number=self._issue["number"],
+                         query=self._issue["title"])
+
+        if self._step == 3:
+            candidates = json.loads(observations[-1].content).get("candidates", [])
+            if candidates:
+                numbers = ", ".join(f"#{c['number']}" for c in candidates[:3])
+                self._plan["rationale"] += (f" Candidatos parecidos: {numbers}; no se cierra: la "
+                                            "heurística no confirma duplicados.")
+            return _tool("get_repo_labels")
+
+        if self._step == 4:
+            valid = {label["name"] for label in json.loads(observations[-1].content)["labels"]}
+            plan = self._plan
+            return _tool("propose_triage", issue_number=self._issue["number"],
+                         issue_type=plan["issue_type"],
+                         labels=[name for name in plan["labels"] if name in valid],
+                         comment=plan["comment"], close=False, duplicate_of=None,
+                         confidence=plan["confidence"], rationale=plan["rationale"])
+
+        return _stop("sin_pasos", "La heurística no tiene más pasos.")
+
+
+def _tool(name: str, **arguments) -> AgentDecision:
+    return AgentDecision(action="tool", tool_name=name, arguments=arguments)
+
+
+def _stop(error: str, message: str) -> AgentDecision:
+    return AgentDecision(action="final", final_answer=json.dumps(
+        {"error": error, "mensaje": message}, ensure_ascii=False))
