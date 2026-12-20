@@ -17,6 +17,10 @@ tardías):
 
 ## Decisiones vigentes
 
+- 2026-12-20: **Trazas de Docker en un volumen con nombre** (`traces`), no en `./artifacts`.
+  Esa carpeta no está en el repo: en Linux, Docker la crea como root y la API (usuario sin
+  privilegios) respondía 500 al procesar. En macOS no se ve. El volumen hereda el dueño de
+  la imagen. Aparecido en la verificación con clon limpio (etapa 8).
 - 2026-12-20: **Se entrega PDF + link al repo, sin video.** El campus pide un PDF con los 13
   puntos y no tiene campo de video; el profesor aclaró el 13/12 en el chat del curso que,
   si se comparte el repo con el README completo, el video no hace falta. El PDF sale de

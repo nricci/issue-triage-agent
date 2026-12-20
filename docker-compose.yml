@@ -24,7 +24,9 @@ services:
       TRACES_PATH: /app/artifacts/traces.jsonl
     volumes:
       - ./data:/app/data
-      - ./artifacts:/app/artifacts
+      # Volumen con nombre: hereda el dueño de la imagen (usuario app). Con ./artifacts, que no
+      # está en el repo, Docker en Linux la crearía como root y la API no podría escribir.
+      - traces:/app/artifacts
     ports:
       - "8000:8000"
     healthcheck:
@@ -44,3 +46,6 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+volumes:
+  traces:

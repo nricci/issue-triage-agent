@@ -164,7 +164,7 @@ Gemini ni a GitHub y sin credenciales. Una variable vacía cuenta como no config
 | `GITHUB_TOKEN` | vacía | Token fine-grained (ver abajo) |
 | `GITHUB_REPO` | `owner/triage-sandbox` | Repo sandbox como `owner/repo` |
 | `DATABASE_PATH` | `data/triage.sqlite` | SQLite (solo con GitHub real; en modo fake la base es en memoria) |
-| `TRACES_PATH` | `artifacts/traces.jsonl` | Trazas JSONL de cada run |
+| `TRACES_PATH` | `artifacts/traces.jsonl` | Trazas JSONL de cada run (con Docker quedan en un volumen: `docker compose exec api cat artifacts/traces.jsonl`) |
 | `AGENT_MAX_STEPS`, `AGENT_MAX_TOOL_CALLS`, `AGENT_MAX_SECONDS` | `10`, `8`, `60` | Límites del agente por issue |
 | `REQUEST_TIMEOUT_SECONDS` | `20` | Timeout de cada request a GitHub |
 | `INPUT_USD_PER_MILLION`, `OUTPUT_USD_PER_MILLION` | `0.30`, `2.50` | Precios para estimar costo en las evals (educativos) |
