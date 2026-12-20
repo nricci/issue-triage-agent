@@ -14,7 +14,7 @@ services:
     environment:
       USE_REAL_GEMINI: ${USE_REAL_GEMINI:-0}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
       USE_REAL_GITHUB: ${USE_REAL_GITHUB:-0}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       GITHUB_REPO: ${GITHUB_REPO:-owner/triage-sandbox}

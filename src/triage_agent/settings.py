@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     # LLM
     use_real_gemini: bool = False
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.1-flash-lite"
 
     # GitHub (token fine-grained, solo sobre el repo sandbox)
     use_real_github: bool = False
