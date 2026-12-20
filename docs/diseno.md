@@ -7,7 +7,7 @@
 | **Proyecto** | Issue Triage Agent |
 | **Integrantes** | Nicolás Ricci |
 | **Curso** | Certificación Profesional en AI Agent Developer — ITBA |
-| **Estado** | Diseño (reemplaza la propuesta anterior del Parcial 1) |
+| **Estado** | Implementado (v1.0-tfi). Reemplaza la propuesta anterior del Parcial 1 |
 
 ---
 
@@ -84,6 +84,10 @@ aprobación humana. Se usa la clasificación de tools del curso (`ToolKind`):
 
 **Enfoque elegido: A — Agente único robusto.**
 
+Este es el diagrama conceptual. El armado real, archivo por archivo (capas, `wiring.py`,
+loop, registry + policy, máquina de estados y secuencia completa), está en
+[`arquitectura.md`](arquitectura.md), y las decisiones en [`decisiones.md`](decisiones.md).
+
 ```mermaid
 flowchart LR
     M[Maintainer] -->|traer issues| UI[Streamlit]
@@ -120,7 +124,8 @@ flowchart LR
     AG -.-> TR[(Trazas JSONL)]
 ```
 
-**Máquina de estados de una propuesta:**
+**Máquina de estados de una propuesta** (`ProposalStatus` y `ALLOWED_TRANSITIONS` en
+`domain.py`; `failed` también es final, y el issue se puede volver a traer):
 
 ```mermaid
 stateDiagram-v2
@@ -143,21 +148,22 @@ stateDiagram-v2
 **Por qué agente único:** un solo dominio y un solo flujo; separar en agentes agregaría
 delegación y consolidación sin capacidades nuevas, algo que la consigna no valora.
 
-**Por qué (todavía) sin RAG:** las etiquetas y los issues se consultan en vivo por API; la
-búsqueda de GitHub + comparación del LLM sobre candidatos cubre los duplicados típicos. Si
-la evaluación muestra que se pierden duplicados redactados distinto, se suma un índice de
-embeddings y se compara con métricas (decisión medida, no asumida).
+**Por qué sin RAG:** las etiquetas y los issues se consultan en vivo por API; la búsqueda
+de GitHub (con `OR` entre términos, porque por defecto exige todas las palabras) + la
+comparación del LLM sobre candidatos cubre los duplicados. Se midió en las evals: en la
+corrida 2 los dos duplicados redactados distinto se encontraron, así que no se sumó un
+índice de embeddings (ver [decisiones.md](decisiones.md), D8).
 
 ## 7. Tools
 
 | Tool | Kind | Qué hace | Decisión que habilita |
 |---|---|---|---|
 | `get_issue` | read | Título, cuerpo, autor, etiquetas y comentarios | Tipo de issue y si tiene datos suficientes |
-| `search_similar_issues` | read | Candidatos a duplicado (búsqueda de GitHub) | Si hace falta comparar |
+| `search_similar_issues` | read | Candidatos a duplicado (búsqueda de GitHub con `OR`, sin el propio issue, hasta 5) | Si hace falta comparar |
 | `get_issue_summary` | read | Trae un candidato concreto | Duplicado real o falso amigo |
 | `get_repo_labels` | read | Etiquetas válidas del repo (con caché) | No inventar etiquetas |
 | `recall_triage_history` | read | Correcciones previas del maintainer en casos parecidos | Usar el historial como referencia |
-| `propose_triage` | draft | Guarda la propuesta y termina el run | — |
+| `propose_triage` | draft | Valida (etiquetas existentes, duplicado existente y completo) y guarda la propuesta; termina el run | — |
 | `escalate_to_maintainer` | draft | Marca para revisión sin acción pública y termina el run | — |
 | `apply_triage` | write | Etiquetas + comentario (con marcador oculto) + cierre. **No disponible para el agente** | — |
 
@@ -172,16 +178,22 @@ duplicados, umbrales) y `references/comment-templates.md`.
 
 1. Transiciones con compare-and-set: `UPDATE proposals SET status='applying' WHERE id=? AND status='approved'`.
    Si no se actualizó ninguna fila, otro clic ya la tomó.
-2. Cada comentario lleva `<!-- triage-agent:proposal=<id> -->`; antes de comentar se busca
-   ese marcador en los comentarios del issue.
+2. Cada comentario lleva `<!-- triage-agent:proposal=<id> -->`; antes de comentar (también
+   en el primer intento) se busca ese marcador en los comentarios del issue.
 3. Agregar etiquetas y cerrar son idempotentes en la API de GitHub.
+4. `apply_triage` es `idempotent=False` y sin reintentos automáticos: si falla, la
+   propuesta queda en `apply_failed` y el maintainer pide `retry_apply`, que reaplica todo
+   (el marcador evita el comentario doble). Cada intento queda en `apply_attempts`.
 
 ## 10. Plan de evaluación
 
-- **Dataset:** ~18 issues ficticios con ground truth (tipo, etiquetas, duplicado esperado,
-  decisión esperada y secuencia de tools esperada), repartidos por recorrido.
+- **Dataset:** 18 issues ficticios (#101–#118) con ground truth (tipo, etiquetas
+  obligatorias/aceptables/prohibidas, duplicado esperado, decisión esperada y tools
+  requeridas/prohibidas), repartidos por recorrido.
 - **Métricas:** acierto de decisión, precisión/recall de etiquetas, acierto de duplicado,
-  tool selection, pasos, latencia, tokens, costo y errores.
+  tool selection por conjuntos (no por orden: Gemini pide tools en paralelo), pasos,
+  latencia, tokens, costo, errores, escrituras en el tracker y fugas de seguridad.
+  Resultados en el README §12.
 - **Tests:** tools con el fake, recorrido principal end-to-end, un test por camino
   alternativo, "nunca escribe sin aprobación", idempotencia y seguridad.
 - **Trazabilidad:** traza JSONL por run (`run_id`, decisiones, tools, observaciones, stop reason).
