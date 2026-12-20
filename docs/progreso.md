@@ -5,15 +5,9 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
 
 ## Próximo paso
 
-**Etapa 8 — Entrega** (límite: lunes 21/12/2026, 23:59; el campus no acepta entregas
-tardías):
-
-1. Push de `main` y revisión en GitHub: README, diagramas Mermaid y links del PDF sin
-   sesión iniciada.
-2. Clon limpio + `docker compose up --build` + ejemplo del README §11.
-3. Mover el tag `v1.0-tfi` al último commit de `main` (apuntaba a la etapa 6).
-4. Subir `docs/entrega/TFI-Issue-Triage-Agent-Nicolas-Ricci.pdf` al campus, con el link
-   al repo también en el campo de texto.
+**Etapa 8 — Entrega.** El repo queda en su versión final (tag `v1.0-tfi`). Falta solo lo que
+va fuera del repo: subir `docs/entrega/TFI-Issue-Triage-Agent-Nicolas-Ricci.pdf` al campus,
+con el link al repo en el campo de texto (límite: lunes 21/12/2026, 23:59).
 
 ## Decisiones vigentes
 
@@ -245,6 +239,14 @@ tardías):
 
 ## Historial
 
+- 2026-12-20: **Etapa 8 (verificación final).** 327 tests sin red, en el repo y en un clon con
+  venv nuevo; sin secretos en los archivos ni en el historial; métricas del PDF y del README
+  iguales a `evals/results/`, con el mismo `prompt_sha256` y `dataset_sha256`. Clon limpio
+  desde GitHub, sin `.env`, con `docker compose up --build` y el ejemplo del README §11 (9
+  propuestas y 1 escalado; #28 y #30 aprobados, #24 editado, #25 en Escalados). De ahí salió
+  el arreglo de las trazas en Linux, probado con una simulación y no en una máquina Linux.
+  En GitHub, sin sesión: abren los links del PDF y se ven los diagramas Mermaid de README,
+  `arquitectura.md` y `diseno.md`. `.env.example` suma las dos variables de la UI.
 - 2026-12-17: **Etapa 7 (documentación).** `docs/arquitectura.md`, `docs/decisiones.md`,
   README completo (13 secciones), diseño y árbol de `CLAUDE.md` al día, modelo por
   defecto alineado con las evals. Verificado sin red: `pytest` (327), seed dry-run,
