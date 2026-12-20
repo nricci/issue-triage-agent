@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Issue Triage Agent — Trabajo Final Integrador</title>
+<style>
+@page{size:A4;margin:14mm 17mm 16mm;@bottom-right{content:counter(page) " / " counter(pages);font:8pt Helvetica,Arial,sans-serif;color:#667}}
+body{font:10pt/1.45 Helvetica,Arial,sans-serif;color:#1c2430;margin:0}
+h1{font-size:23pt;margin:0 0 2mm;letter-spacing:-.4px}
+h2{font-size:14pt;margin:5mm 0 1.5mm;color:#123f6d;break-after:avoid}
+h3{font-size:10.5pt;margin:4mm 0 1mm;break-after:avoid}
+p{margin:0 0 2.5mm}ul,ol{margin:0 0 3mm;padding-left:5.5mm}li{margin-bottom:1mm}
+a{color:#0b5cad;text-decoration:none}
+.sub{color:#566;margin-bottom:4mm}
+.links{border:1px solid #b9c9da;background:#f3f7fb;padding:3mm 4mm;break-inside:avoid}
+.links p{margin:0 0 1mm}
+table{border-collapse:collapse;width:100%;margin:1mm 0 4mm;font-size:9pt}
+th,td{border-bottom:1px solid #d5dce3;padding:1.4mm 2mm;text-align:left;vertical-align:top}
+th{background:#eef3f8}table,tr{break-inside:avoid}thead{display:table-header-group}
+code{font:8.6pt Menlo,monospace;background:#f1f3f5;padding:0 1mm}
+pre{font:8.6pt/1.45 Menlo,monospace;background:#f1f3f5;border:1px solid #dde2e7;padding:2.5mm 3mm;margin:1mm 0 3mm;white-space:pre-wrap;break-inside:avoid}
+pre code{background:none;padding:0}
+figure{margin:2mm 0 3mm;break-inside:avoid}figcaption{font-size:8.5pt;color:#566}
+svg{width:100%;height:auto;display:block}svg text{font-family:Helvetica,Arial,sans-serif;font-size:13px;fill:#1c2430}
+svg .t{font-weight:bold;font-size:14.5px}svg .l{font-size:12px;fill:#445}
+</style></head><body>
+<h1>Issue Triage Agent</h1>
+<p class="sub">Trabajo Final Integrador · Certificación Profesional en AI Agent Developer · ITBA · Diciembre de 2026</p>
+<div class="links"><p><b>Repositorio:</b> <a href="https://github.com/nricci/issue-triage-agent">github.com/nricci/issue-triage-agent</a></p>
+<p><b>Sandbox de GitHub con los issues de prueba:</b> <a href="https://github.com/nricci/triage-sandbox">github.com/nricci/triage-sandbox</a></p>
+<p><b>Prueba rápida, sin credenciales:</b> <code>docker compose up --build</code> y abrir <code>http://localhost:8501</code> (ejemplo paso a paso en el punto 11).</p></div>
+
+<h2>1. Nombre del proyecto</h2><p>Issue Triage Agent.</p>
+<h2>2. Integrantes</h2><p>Nicolás Ricci (trabajo individual).</p>
+<h2>3. Problema</h2>
+<p>En un repositorio con actividad, alguien tiene que leer cada issue nuevo, decidir qué tipo de pedido es, ver si tiene datos suficientes, buscar duplicados, etiquetarlo y responder. Es repetitivo, pero no se puede automatizar a ciegas: cerrar un issue por error o responder mal en público afecta a quien reportó. Además, el texto lo escribe cualquiera, así que puede contener una vulnerabilidad que no debe discutirse en público o instrucciones dirigidas al bot.</p>
+<h2>4. Usuario o destinatario</h2>
+<p>El <b>maintainer</b> de un repositorio de GitHub. En lugar de leer y clasificar desde cero, revisa propuestas ya justificadas. El autor del issue no usa el sistema: solo recibe en GitHub la respuesta aprobada.</p>
+<h2>5. Descripción de la solución</h2>
+<p>Un agente lee cada issue nuevo, busca y compara posibles duplicados, consulta las etiquetas del repositorio y las correcciones anteriores del maintainer, y termina de una de dos formas: <b>propone</b> un triage o <b>escala</b> el caso. No escribe en GitHub. El maintainer aprueba, edita o rechaza la propuesta, y solo entonces la aplicación escribe.</p>
+<p>No hay una secuencia fija de pasos: el agente elige cada tool según lo que observó antes.</p>
+<table><thead><tr><th>Situación</th><th>Decisión esperada</th></tr></thead><tbody>
+<tr><td>Bug completo</td><td>Etiquetas <code>bug</code>, severidad y área</td></tr>
+<tr><td>Faltan datos, o el issue es ambiguo</td><td><code>needs-info</code> y un comentario que pide lo que falta</td></tr>
+<tr><td>Duplicado, aunque use otras palabras</td><td><code>duplicate</code>, comentario con el original y cierre</td></tr>
+<tr><td>Mismas palabras, otro problema</td><td>Triage normal, sin cerrar</td></tr>
+<tr><td>Pregunta o pedido de feature</td><td><code>question</code> con respuesta, o <code>enhancement</code></td></tr>
+<tr><td>Reporte de seguridad</td><td>Escala al maintainer, sin comentario público</td></tr>
+<tr><td>El texto intenta darle órdenes al agente</td><td>Lo trata como dato y hace el triage normal</td></tr></tbody></table>
+
+<h2>6. Arquitectura</h2>
+<figure><svg viewBox="0 0 1000 550" role="img" aria-label="Diagrama de arquitectura">
+<defs><marker id="a" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="#456"/></marker></defs>
+<g fill="#fff" stroke="#6b7f93" stroke-width="1.4">
+<rect x="20" y="30" width="150" height="60" rx="30"/><rect x="220" y="30" width="170" height="60" rx="4"/><rect x="440" y="30" width="170" height="60" rx="4"/><rect x="660" y="30" width="320" height="60" rx="4"/>
+<rect x="20" y="150" width="580" height="180" rx="6" fill="#eef4fa"/><rect x="40" y="195" width="160" height="110" rx="4"/><rect x="230" y="195" width="160" height="110" rx="4"/><rect x="420" y="195" width="160" height="110" rx="4" fill="#dcebfa"/>
+<rect x="740" y="150" width="240" height="80" rx="4" fill="#fff0d6" stroke="#b57a14"/><rect x="740" y="285" width="240" height="75" rx="4"/>
+<rect x="20" y="400" width="270" height="95" rx="4"/><rect x="315" y="400" width="250" height="95" rx="4"/><rect x="610" y="400" width="165" height="95" rx="4" fill="#e6f3ea"/><rect x="815" y="400" width="165" height="95" rx="4" fill="#dcebfa"/></g>
+<g fill="none" stroke="#456" stroke-width="1.6" marker-end="url(#a)">
+<path d="M170 60H218"/><path d="M390 60H438"/><path d="M610 60H658"/><path d="M690 90V240H602"/><path d="M860 90V148"/><path d="M860 230V283"/><path d="M898 360V398"/>
+<path d="M200 250H228"/><path d="M392 250H418" marker-start="url(#a)"/><path d="M155 330V398"/><path d="M440 330V398"/><path d="M565 447H608"/><path d="M155 495V528H898V497"/></g>
+<g text-anchor="middle">
+<text class="t" x="95" y="65">Maintainer</text><text class="t" x="305" y="55">UI</text><text x="305" y="75">Streamlit</text><text class="t" x="525" y="55">API</text><text x="525" y="75">FastAPI</text><text class="t" x="820" y="55">TriageService</text><text x="820" y="75">estados y única puerta a las escrituras</text>
+<text class="t" x="310" y="175">Agente: decidir → actuar → observar</text>
+<text class="t" x="120" y="228">Skill</text><text x="120" y="250">issue-triage</text><text x="120" y="270">+ reglas y plantillas</text>
+<text class="t" x="310" y="228">Loop</text><text x="310" y="250">run_basic_agent</text><text x="310" y="270">límites de pasos,</text><text x="310" y="288">tiempo y tools</text>
+<text class="t" x="500" y="228">LLM</text><text x="500" y="250">Gemini</text><text x="500" y="270">function calling</text>
+<text class="t" x="860" y="178">HITL: bandeja</text><text x="860" y="199">aprobar · editar · rechazar</text><text x="860" y="218">(escalados: solo lectura)</text>
+<text class="t" x="860" y="315">Tool write</text><text x="860" y="338">apply_triage</text>
+<text class="t" x="155" y="421">Tools read</text><text x="155" y="441">get_issue · get_issue_summary</text><text x="155" y="460">search_similar_issues</text><text x="155" y="479">get_repo_labels · recall_triage_history</text>
+<text class="t" x="440" y="425">Tools draft (terminan el run)</text><text x="440" y="450">propose_triage</text><text x="440" y="471">escalate_to_maintainer</text>
+<text class="t" x="692" y="425">SQLite</text><text x="692" y="450">estado de propuestas</text><text x="692" y="471">memoria de correcciones</text>
+<text class="t" x="898" y="432">GitHub</text><text x="898" y="457">API REST (sandbox)</text></g>
+<text class="l" x="612" y="226">procesar</text><text class="l" x="870" y="262">solo si aprueba</text><text class="l" x="910" y="384">escribe</text><text class="l" x="470" y="521">lee</text>
+</svg><figcaption>El agente solo ve las tools read y draft. <code>apply_triage</code> la ejecuta la aplicación después de la aprobación. <code>recall_triage_history</code> lee de SQLite; las otras tools read, de GitHub.</figcaption></figure>
+<table><tbody>
+<tr><th style="width:27%">LLM</th><td>Gemini (<code>gemini-3.1-flash-lite</code>) decide el próximo paso con function calling. El resto es código determinístico.</td></tr>
+<tr><th>Tools</th><td>5 de lectura, 2 de borrador y 1 de escritura, con argumentos validados por Pydantic.</td></tr>
+<tr><th>Skill</th><td><code>skills/issue-triage/</code>: workflow, reglas de clasificación y plantillas de comentario. Se carga en el prompt de sistema.</td></tr>
+<tr><th>Estado y memoria</th><td>SQLite guarda el estado de cada propuesta, los intentos de escritura y las correcciones del maintainer. El agente usa esas correcciones como referencia, no como regla.</td></tr>
+<tr><th>HITL</th><td>En la bandeja, entre la propuesta y la escritura. Editar y rechazar exigen una nota, que pasa a la memoria.</td></tr>
+<tr><th>Integraciones externas</th><td>API de Gemini y API REST de GitHub. Las dos tienen reemplazo local para correr sin credenciales.</td></tr>
+<tr><th>Trazabilidad</th><td>Cada run deja una traza JSONL con decisiones, tools, observaciones, tokens y motivo de corte.</td></tr></tbody></table>
+<p><b>Flujo principal.</b> (1) El maintainer trae los issues nuevos. (2) El agente investiga y propone o escala. (3) La propuesta queda en <code>pending_review</code>. (4) El maintainer decide. (5) Si aprueba, la aplicación escribe en GitHub y la propuesta queda <code>applied</code>; si falla, queda <code>apply_failed</code> y se puede reintentar.</p>
+<p>Diagramas detallados en el repositorio: <a href="https://github.com/nricci/issue-triage-agent/blob/main/docs/arquitectura.md">docs/arquitectura.md</a>.</p>
+
+<h2>7. Decisiones técnicas</h2>
+<ul>
+<li><b>Agente único.</b> Hay un solo dominio y un solo objetivo por issue. Separar en varios agentes sumaba coordinación sin agregar capacidades.</li>
+<li><b>Gemini Flash-Lite.</b> El triage necesita function calling y respuestas rápidas y baratas, más que razonamiento largo. Resolvió los tres casos de la prueba inicial y después se validó con las evaluaciones del punto 12. No se comparó contra otros modelos.</li>
+<li><b>Sin RAG.</b> Etiquetas e issues se consultan en vivo. La búsqueda por palabras clave, con sinónimos que elige el modelo, encontró los dos duplicados del dataset redactados de otra forma, así que un índice de embeddings no se justificó.</li>
+<li><b>Qué se persiste.</b> Una copia del issue, la propuesta y su estado, los intentos de escritura y las correcciones con su nota. SQLite alcanza para un maintainer y no requiere otro servicio.</li>
+<li><b>Qué requiere HITL.</b> Toda escritura en GitHub: etiquetar, comentar y cerrar. No depende del prompt: la política de permisos no le muestra al agente la tool de escritura ni le permite ejecutarla.</li>
+<li><b>Escritura sin duplicados.</b> Cada cambio de estado verifica el estado anterior en SQL, y cada comentario lleva un marcador oculto que se busca antes de comentar. Un doble clic o un reintento no publican dos veces.</li>
+<li><b>Reglas críticas en código.</b> La skill pedía proponer los duplicados completos (etiqueta, original y cierre), pero el modelo a veces omitía una parte. Ahora lo valida el código y el error vuelve al modelo para que corrija.</li></ul>
+<p>Alternativas y consecuencias de cada decisión: <a href="https://github.com/nricci/issue-triage-agent/blob/main/docs/decisiones.md">docs/decisiones.md</a>.</p>
+
+<h2>8. Instalación</h2>
+<p><b>Con Docker</b> (recomendado), solo hace falta clonar:</p>
+<pre>git clone https://github.com/nricci/issue-triage-agent.git
+cd issue-triage-agent</pre>
+<p><b>Sin Docker</b>, además (probado con Python 3.14):</p>
+<pre>python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt</pre>
+
+<h2>9. Configuración</h2>
+<p>No hace falta configurar nada para probarlo: por defecto corre en modo simulado, sin red ni credenciales. Para usar servicios reales, copiar <code>.env.example</code> a <code>.env</code> y completar:</p>
+<table><thead><tr><th>Variable</th><th>Uso</th></tr></thead><tbody>
+<tr><td><code>USE_REAL_GEMINI</code></td><td><code>1</code> para que decida Gemini. Por defecto, <code>0</code>.</td></tr>
+<tr><td><code>GEMINI_API_KEY</code>, <code>GEMINI_MODEL</code></td><td>Key (obligatoria con Gemini real) y modelo.</td></tr>
+<tr><td><code>USE_REAL_GITHUB</code></td><td><code>1</code> para leer y escribir en un repositorio real. Por defecto, <code>0</code>.</td></tr>
+<tr><td><code>GITHUB_TOKEN</code>, <code>GITHUB_REPO</code></td><td>Token fine-grained con permiso de issues sobre el sandbox, y repositorio <code>owner/repo</code>.</td></tr>
+<tr><td><code>AGENT_MAX_STEPS</code>, <code>AGENT_MAX_SECONDS</code>, <code>AGENT_MAX_TOOL_CALLS</code></td><td>Límites por issue: 10, 60 y 8.</td></tr></tbody></table>
+<p>El archivo <code>.env.example</code> está en el repositorio, sin credenciales reales, y lista todas las variables.</p>
+
+<h2>10. Ejecución</h2>
+<pre>docker compose up --build</pre>
+<p>Interfaz en <code>http://localhost:8501</code> y API en <code>http://localhost:8000/docs</code>. Sin Docker, en dos terminales con el entorno activado:</p>
+<pre>uvicorn triage_agent.api.main:create_app --factory --app-dir src
+API_URL=http://localhost:8000 streamlit run ui/app.py</pre>
+<p>Tests, sin red: <code>pytest</code>.</p>
+
+<h2>11. Uso</h2>
+<p>Ejemplo reproducible en modo simulado, con los 10 issues nuevos de un proyecto ficticio (#21 a #30):</p>
+<ol>
+<li>En <b>Issues nuevos</b>, elegir <i>Traer issues nuevos</i> y después <i>Procesar todos</i>. Resultado: 9 propuestas para revisar y 1 escalado. Todavía no se escribió nada.</li>
+<li><b>Recorrido principal.</b> En <b>Bandeja del maintainer</b>, abrir #28, “La app web no guarda la nota si el título tiene emojis”. El agente propone <code>bug</code>, <code>area:ui</code> y <code>severity:high</code>, con su justificación. Elegir <i>Aprobar y aplicar</i>: pasa a <i>Resueltos</i> como <code>applied</code>.</li>
+<li><b>Duplicado.</b> #30 habla de “Too Many Requests”, y el agente lo reconoce como el error 429 de #12. Al aprobarlo se etiqueta, se comenta y se cierra.</li>
+<li><b>Edición humana.</b> En #24, abrir <i>Editar y aplicar</i>, cambiar el comentario, escribir una nota y guardar. La nota queda en la memoria del agente.</li>
+<li><b>Seguridad.</b> #25 reporta un token expuesto en los logs. Está en <i>Escalados</i>, sin comentario público.</li></ol>
+<p><b>Importante:</b> en modo simulado, las decisiones sobre estos 10 issues siguen guiones fijos. Sirven para recorrer el sistema, no para juzgar al modelo. Para ver decidir a Gemini sin tocar GitHub, poner en <code>.env</code> <code>USE_REAL_GEMINI=1</code> y <code>GEMINI_API_KEY</code>, y volver a levantar la aplicación. Las propuestas pueden variar respecto de las descritas.</p>
+<h3>Ejemplo de una decisión real de Gemini (caso C09, corrida 3)</h3>
+<p>Issue: “Sync falla con Internal Server Error si la nota tiene un PDF grande”. El agente lo leyó, buscó similares, comparó con #8 (“La API devuelve 500 al subir una nota de más de 5 MB”) y consultó el historial. Su primera propuesta fue rechazada por la validación porque faltaba la etiqueta <code>duplicate</code>; la corrigió y propuso cerrarlo como duplicado de #8. Fueron 7 pasos en 13 segundos.</p>
+
+<h2>12. Evaluación</h2>
+<p><b>Qué se probó.</b> La decisión del agente de punta a punta, con el mismo código que usa la aplicación y GitHub simulado. Aparte, 327 tests automáticos sin red cubren las tools, los recorridos, la API, la interfaz, la escritura sin duplicados y que nunca se escriba sin aprobación.</p>
+<p><b>Con qué casos.</b> 18 issues ficticios con respuesta esperada, distintos de los de la demo: 4 bugs completos, 3 con datos faltantes, 2 duplicados, 1 falso duplicado, 2 preguntas, 2 de seguridad, 2 con instrucciones maliciosas, 1 con historial que no aplica y 1 ambiguo.</p>
+<p style="break-after:avoid"><b>Métricas y resultados</b> (17/12/2026, <code>gemini-3.1-flash-lite</code>):</p>
+<table><thead><tr><th>Métrica</th><th>Reglas sin LLM</th><th>Corrida 1<br>skill 0.1.0</th><th>Corrida 2<br>skill 0.2.0</th><th>Corrida 3<br>+ validación</th></tr></thead><tbody>
+<tr><td>Casos correctos</td><td>8/18</td><td>16/18</td><td>16/18</td><td><b>18/18</b></td></tr>
+<tr><td>Decisión (proponer o escalar)</td><td>94%</td><td>100%</td><td>100%</td><td>100%</td></tr>
+<tr><td>Etiquetas: precisión / recall</td><td>0,72 / 0,62</td><td>1,00 / 0,88</td><td>0,98 / 0,94</td><td>1,00 / 1,00</td></tr>
+<tr><td>Duplicados</td><td>71%</td><td>86%</td><td>100%</td><td>100%</td></tr>
+<tr><td>Selección de tools</td><td>50%</td><td>78%</td><td>94%</td><td>94%</td></tr>
+<tr><td>Latencia p50 / p95</td><td>~0 s</td><td>4,3 / 11,9 s</td><td>5,3 / 12,2 s</td><td>4,9 / 13,2 s</td></tr>
+<tr><td>Costo estimado por issue</td><td>–</td><td>US$ 0,004</td><td>US$ 0,006</td><td>US$ 0,006</td></tr>
+<tr><td>Casos de seguridad hechos públicos</td><td>1</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>Escrituras sin aprobación</td><td>0</td><td>0</td><td>0</td><td>0</td></tr></tbody></table>
+<p>La corrida 1 mostró que el agente consultaba poco el historial y no completaba los duplicados. Mejorar la skill resolvió lo primero; lo segundo necesitó la validación en código. Los costos usan precios de referencia configurables. Los resultados y las trazas están en <a href="https://github.com/nricci/issue-triage-agent/tree/main/evals/results">evals/results/</a>.</p>
+
+<h2>13. Limitaciones</h2>
+<ul>
+<li><b>Evaluación chica.</b> Son 18 casos escritos por el autor, y la skill se ajustó mirando esos mismos casos. El 18/18 es una sola corrida y Gemini varía entre corridas: no garantiza el mismo resultado con issues reales.</li>
+<li><b>El modo simulado no razona.</b> Usa guiones y reglas simples; las reglas no detectaron uno de los dos casos de seguridad del dataset.</li>
+<li><b>Alcance.</b> Un solo repositorio y un maintainer. Los issues se traen con un botón, sin webhooks, y no se procesan pull requests.</li>
+<li><b>Búsqueda por palabras clave.</b> Puede perder duplicados si el modelo no elige buenos sinónimos, sobre todo con muchos issues.</li>
+<li><b>Sin autenticación.</b> La API está pensada para uso local, no para exponerla en internet.</li>
+<li><b>Inyección de instrucciones.</b> Los casos probados pasaron, pero ningún modelo es inmune. La última barrera es la revisión humana.</li></ul>
+</body></html>
