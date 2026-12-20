@@ -22,8 +22,6 @@ maintainer aprueba. Entrega final: **lunes 21/12/2026**.
 - Commits solo cuando Nico lo pide. Nunca reescribir historia.
 - Identificadores en inglés; docstrings, mensajes al usuario y documentación en español
   (igual que el código del curso).
-- Este proyecto no tiene relación con contabilidad ni con el trabajo de Nico: no traer
-  ejemplos, nombres ni lógica de ese dominio.
 
 ## Reglas de diseño que no se negocian
 
@@ -68,7 +66,7 @@ La skill `skills/support-email-triage` del curso es el modelo de formato para
 
 Esta es la estructura objetivo. Todo archivo nuevo va en el lugar que indica este árbol.
 Si hace falta algo que no encaja, se agrega primero acá (con su propósito) y se anota la
-decisión en `docs/progreso.md`. Lo marcado con `(etapa N)` todavía no existe.
+decisión en `docs/progreso.md`. Todo lo del árbol existe (etapa 7).
 
 ```
 issue-triage-agent/
@@ -84,8 +82,9 @@ issue-triage-agent/
 ├── docs/
 │   ├── diseno.md              # diseño: problema, casos, arquitectura, tools, idempotencia
 │   ├── progreso.md            # estado entre sesiones: próximo paso, decisiones, historial
-│   ├── arquitectura.md        # diagrama final que coincide con el código (etapa 7)
-│   └── decisiones.md          # decisiones técnicas justificadas (etapa 7)
+│   ├── arquitectura.md        # diagramas que coinciden con el código (capas, loop, estados, secuencia)
+│   ├── decisiones.md          # decisiones técnicas: contexto, decisión, alternativas, consecuencias
+│   └── entrega/               # PDF que se sube al campus y su fuente (entrega-tfi.html)
 ├── skills/
 │   └── issue-triage/
 │       ├── SKILL.md           # workflow, reglas y ejemplos de triage
@@ -96,7 +95,7 @@ issue-triage-agent/
 │   └── triage_agent/
 │       ├── __init__.py
 │       ├── settings.py        # pydantic-settings, lee .env
-│       ├── domain.py          # Issue, TriageProposal, Candidate, ProposalStatus (etapa 2)
+│       ├── domain.py          # Issue, TriageProposal, Candidate, ProposalStatus
 │       ├── runtime/           # copiado del curso con cambios mínimos
 │       │   ├── tools.py       # Tool, ToolRegistry, ToolPolicy, ExecutionContext, ToolResult
 │       │   ├── agent_loop.py  # run_basic_agent, AgentDecision, sanitize_for_trace
@@ -111,19 +110,19 @@ issue-triage-agent/
 │       │   └── github.py      # GitHubIssueTracker contra la API REST (httpx)
 │       ├── tools/
 │       │   ├── read_tools.py  # get_issue, search_similar_issues, get_issue_summary,
-│       │   │                  # get_repo_labels, recall_triage_history (etapa 2)
-│       │   ├── draft_tools.py # propose_triage, escalate_to_maintainer (etapa 3)
-│       │   ├── write_tools.py # apply_triage (kind=write, nunca visible al agente) (etapa 3)
-│       │   └── registry.py    # arma el ToolRegistry y la ToolPolicy (etapa 3)
+│       │   │                  # get_repo_labels, recall_triage_history
+│       │   ├── draft_tools.py # propose_triage, escalate_to_maintainer
+│       │   ├── write_tools.py # apply_triage (kind=write, nunca visible al agente)
+│       │   └── registry.py    # arma el ToolRegistry y la ToolPolicy
 │       ├── agent/
-│       │   ├── prompt.py      # prompt de sistema + carga de la skill (etapa 3)
-│       │   ├── decide.py      # decide_next con Gemini function calling (etapa 3)
+│       │   ├── prompt.py      # prompt de sistema + carga de la skill
+│       │   ├── decide.py      # decide_next con Gemini function calling
 │       │   └── fake_decider.py # ScriptedDecider (tests, demo), guiones del seed y heurístico
 │       ├── memory/
 │       │   ├── history.py     # TriageHistory (Protocol) + InMemoryTriageHistory
-│       │   ├── db.py          # conexión SQLite y esquema (etapa 3)
+│       │   ├── db.py          # conexión SQLite y esquema
 │       │   └── repository.py  # issues, proposals, triage_history, apply_attempts,
-│       │                      # transiciones compare-and-set (etapa 3)
+│       │                      # transiciones compare-and-set
 │       ├── service.py         # fetch_issues, process_issue, approve, edit, reject,
 │       │                      # retry_apply: única puerta a estados y escrituras
 │       ├── wiring.py          # build_app(settings): único lugar que lee USE_REAL_* y
@@ -138,6 +137,7 @@ issue-triage-agent/
 │   └── spikes/                # pruebas descartables de la etapa 1 (no se testean)
 ├── tests/
 │   ├── conftest.py            # fixtures: fake tracker, fake provider, db temporal
+│   ├── test_smoke.py          # humo de la etapa 1: entorno y runtime del curso
 │   ├── test_domain.py         # modelos del dominio y máquina de estados
 │   ├── test_integrations.py   # contrato IssueTracker, errores y FakeIssueTracker
 │   ├── test_github.py         # GitHubIssueTracker con httpx.MockTransport (sin red)

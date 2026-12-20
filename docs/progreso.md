@@ -5,12 +5,33 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
 
 ## Próximo paso
 
-**Etapa 7 — Documentación y entrega** (ver plan): README completo (13 secciones),
-`docs/arquitectura.md`, `docs/decisiones.md`, video y tag `v1.0-tfi`. Las evals quedaron en
-18/18 con Gemini (corrida 3).
+**Etapa 8 — Entrega** (límite: lunes 21/12/2026, 23:59; el campus no acepta entregas
+tardías):
+
+1. Push de `main` y revisión en GitHub: README, diagramas Mermaid y links del PDF sin
+   sesión iniciada.
+2. Clon limpio + `docker compose up --build` + ejemplo del README §11.
+3. Mover el tag `v1.0-tfi` al último commit de `main` (apuntaba a la etapa 6).
+4. Subir `docs/entrega/TFI-Issue-Triage-Agent-Nicolas-Ricci.pdf` al campus, con el link
+   al repo también en el campo de texto.
 
 ## Decisiones vigentes
 
+- 2026-12-20: **Se entrega PDF + link al repo, sin video.** El campus pide un PDF con los 13
+  puntos y no tiene campo de video; el profesor aclaró el 13/12 en el chat del curso que,
+  si se comparte el repo con el README completo, el video no hace falta. El PDF sale de
+  `docs/entrega/entrega-tfi.html` (carpeta nueva en el árbol), impreso con Chrome a A4.
+- 2026-12-17: **Documentación (etapa 7)**: `docs/arquitectura.md` (diagramas Mermaid
+  verificados contra el código: capas, `wiring.build_app`, loop + registry/policy, máquina
+  de estados de `ProposalStatus` y secuencia de un triage) y `docs/decisiones.md` (D1–D12,
+  más la nota de por qué los resultados dicen `git 250a236+cambios`). README con las 13
+  secciones; §13 con limitaciones reales. `docs/diseno.md` corregido donde había quedado
+  viejo (RAG medido, búsqueda con `OR`, idempotencia, tool selection por conjuntos).
+- 2026-12-17: **Modelo por defecto `gemini-3.1-flash-lite`** (settings, `.env.example` y
+  compose), el mismo de las evals; antes decía `gemini-2.5-flash`. No cambia resultados.
+- 2026-12-17: **Severidad en `needs-info` y heurística con C13 quedan como limitaciones**
+  (README §13): no se tocó la skill después de la corrida 3, para que el `prompt_sha256`
+  de los resultados siga siendo el entregado.
 - 2026-12-17: **Evals (6a–6c)**: `evals/dataset/cases.jsonl` (18 casos, #101–#118, reparto
   del plan; referencias al seed por clave, p. ej. `"E04"`), `evals/metrics.py` (funciones
   puras) y `evals/run_evals.py`. Cada caso corre aislado: `FakeIssueTracker.from_seed(
@@ -203,9 +224,8 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
   acepta `dev`.
 - 2026-12-14: Se suma `PyYAML` a `requirements.txt`: `skills.py` lo importa y el curso no
   lo declaraba. `runtime.py` del curso se renombra a `runtime/traces.py`.
-- 2026-12-13: Se cambia el caso del TFI de QuickBooks a triage de issues de GitHub, para
-  evitar cualquier cercanía con el dominio del trabajo. Repo nuevo desde cero; el repo
-  anterior (`ai-agent-developer-tfi`) no se reutiliza.
+- 2026-12-13: El caso del TFI pasa a ser triage de issues de GitHub. Repo nuevo desde
+  cero; no se reutiliza código de la propuesta anterior.
 - 2026-12-13: Se mantiene el patrón aprobado por Gabriel: agente único, separación
   draft/write con HITL, memoria como referencia, evaluación por recorrido.
 - 2026-12-13: RAG no va en la versión base; se evalúa embeddings para duplicados solo si
@@ -217,17 +237,16 @@ qué quedó hecho, qué se decidió y qué sigue. Lo más nuevo, arriba.
 
 - Opcional sin hacer: guard `authorize` en las tools draft que limite el run a su issue
   (`workspace_ids`). Hoy ya fallan con `no_active_triage` si el número no es el del triage.
-- C07 (corrida 2, no en la 3) puso severidad en un `needs-info` "asumiendo" el impacto: la skill podría
-  decir que sin datos mínimos no se pone severidad.
-- La heurística no detecta C13 (ver notas de otra cuenta cambiando el id): en el modo fake
-  propone un comentario público en un caso de seguridad. No se tocó para no ajustarla al
-  dataset; decidir si se suma una señal de "acceso a datos de otro usuario".
 - Avisar a Gabriel del cambio de caso (su aprobación era para la propuesta anterior).
-- Definir si el repo se entrega público o privado (con el caso nuevo no hay conflicto en
-  publicarlo).
 
 ## Historial
 
+- 2026-12-17: **Etapa 7 (documentación).** `docs/arquitectura.md`, `docs/decisiones.md`,
+  README completo (13 secciones), diseño y árbol de `CLAUDE.md` al día, modelo por
+  defecto alineado con las evals. Verificado sin red: `pytest` (327), seed dry-run,
+  `demo_hito.py` (#28 y #21), evals con la heurística (8/18, igual que la línea de base),
+  API (`/health`) y UI locales (traer → procesar todos: 9 para revisar, 1 escalado).
+  El 20/12 se sumó el PDF de la entrega y se descartó el video.
 - 2026-12-17: **Etapa 6 cerrada.** Dataset de 18 casos, métricas, runner y 19 tests nuevos
   (sin red, sin warnings). Corridas en `evals/results/`: heurística 8/18 (una fuga de
   seguridad, C13); Gemini con skill 0.1.0 16/18; con skill 0.2.0 16/18, pero con duplicados
